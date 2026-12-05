@@ -182,6 +182,12 @@ def _new_sessions(
         return []
     if not path.is_file():
         raise PaperError("market store missing; run ingest, data rebuild and features build")
+    known_reconstructed = {
+        str(row["ticker"])
+        for event in prior
+        for row in event.prices
+        if row["price_basis"] == "exec_reconstructed"
+    }
     with MarketStore(path, kind, read_only=True) as store:
         if source not in store.derived_sources():
             raise PaperError(f"no rebuilt execution prices for {source}; run data rebuild")
@@ -192,7 +198,14 @@ def _new_sessions(
         ).fetchone()
         if not exists:
             return []
-        inputs = load_inputs(store, cfg, source, start=start, end=through)
+        inputs = load_inputs(
+            store,
+            cfg,
+            source,
+            start=start,
+            end=through,
+            known_reconstructed=known_reconstructed,
+        )
         if inputs.frame.stale:
             raise PaperError("execution prices are stale; run data rebuild and features build")
         learned = _action_publications(store, source) if kind == "real" else {}

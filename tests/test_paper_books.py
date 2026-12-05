@@ -207,3 +207,76 @@ def test_action_ingest_time_is_naive_utc_in_market_store(tmp_path: Path) -> None
         )
         observed = _action_publications(store, "yahoo")[("ACB", "2016-01-15", "cash")]
     assert observed == datetime(2016, 1, 18, 10, tzinfo=VN_TZ)
+
+
+def test_resumed_dividend_uses_saved_price_basis_when_ticker_stops_trading(tmp_path: Path) -> None:
+    from vnstratlab.config.loader import load_config
+
+    first, split, through = date(2016, 1, 15), date(2016, 1, 22), date(2016, 1, 25)
+    uninterrupted = get_paths(tmp_path / "uninterrupted")
+    restarted = get_paths(tmp_path / "restarted")
+    cfg = load_config(uninterrupted.home)
+    # Made-up split-adjusted feed data. ACB halts before its reconstructed dividends arrive.
+    bars, features = [], []
+    for i, tick in enumerate(pd.bdate_range("2015-12-14", "2016-01-29")):
+        day = tick.date()
+        price = 20_000 + 10 * i
+        for ticker in ("ACB", "BID"):
+            if ticker == "ACB" and day > date(2016, 1, 21):
+                continue
+            bars.append(
+                (
+                    ticker,
+                    day,
+                    "yahoo",
+                    price,
+                    price + 200,
+                    price - 200,
+                    price,
+                    100_000,
+                    price,
+                    25_000,
+                    15_000,
+                    "exec_reconstructed",
+                    1.0,
+                )
+            )
+            features.append((ticker, day, "synthetic-fixture-version"))
+    with MarketStore(uninterrupted.market_db, "real") as store:
+        db = store.connection
+        db.executemany(
+            "INSERT INTO prices_exec VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", bars
+        )
+        db.execute(
+            "CREATE TABLE features_daily (ticker VARCHAR, date DATE, feature_version VARCHAR)"
+        )
+        db.executemany("INSERT INTO features_daily VALUES (?, ?, ?)", features)
+        db.execute(
+            "INSERT INTO ingest_runs (run_id, source, finished_at) "
+            "VALUES ('fixture', 'yahoo', '2016-01-22 09:00:00')"
+        )
+        db.execute("INSERT INTO store_meta VALUES ('rebuilt_through_run:yahoo', 'fixture')")
+        db.execute(
+            "INSERT INTO corporate_actions "
+            "(ticker, ex_date, type, ratio_or_amount, source, run_id) VALUES "
+            "('ACB', '2016-01-20', 'cash', 400, 'yahoo', 'fixture'), "
+            "('ACB', '2016-01-21', 'stock', 0.5, 'yahoo', 'fixture')"
+        )
+    with LabStore(uninterrupted.lab_db) as lab:
+        lab.append_selection(
+            "yahoo",
+            "short",
+            Selection(first),
+            now=datetime.combine(first, time(16), tzinfo=VN_TZ),
+        )
+    restarted.data_dir.mkdir(parents=True)
+    shutil.copyfile(uninterrupted.market_db, restarted.market_db)
+    shutil.copyfile(uninterrupted.lab_db, restarted.lab_db)
+
+    expected = advance_paper(cfg, uninterrupted, "yahoo", first=first, through=through)
+    advance_paper(cfg, restarted, "yahoo", first=first, through=split)
+    resumed = advance_paper(cfg, restarted, "yahoo", first=None, through=through)
+
+    short = next(row for row in resumed.rows if row["book"] == "short")
+    assert short["cash_pending"] == pytest.approx(137 * 600)
+    assert resumed.rows == expected.rows

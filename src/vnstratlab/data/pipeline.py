@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
@@ -752,12 +752,16 @@ def load_execution_frame(
     start: date,
     end: date,
     source: str | None = None,
+    *,
+    known_reconstructed: Collection[str] = (),
 ) -> ExecutionFrame:
     """Execution prices and actions of ``tickers`` in ``[start, end]`` from the rebuilt tables.
 
     ``source`` defaults to the only rebuilt source. Tickers excluded by the scale check
     have no rows; they are listed in ``exclusions`` together with omitted sessions. Stock events
     that the rebuild marked suspect (``scale_step_before``) are not returned as actions.
+    ``known_reconstructed`` carries basis evidence from earlier accepted bars when a resumed
+    paper ledger reads only new sessions and a held ticker has no quote in that slice.
     """
     if not store.has_table("prices_exec"):
         raise SourceError("no execution series in this store: run `vnstratlab data rebuild`")
@@ -771,7 +775,8 @@ def load_execution_frame(
     elif source not in sources:
         raise SourceError(f"source {source!r} has no execution series: run `data rebuild`")
     frame = store.read_execution(source, tickers, start, end)
-    split = {str(t) for t in frame.loc[frame["price_basis"] == "exec_reconstructed", "ticker"]}
+    split = set(known_reconstructed).intersection(tickers)
+    split.update(str(t) for t in frame.loc[frame["price_basis"] == "exec_reconstructed", "ticker"])
     exclusions = store.read_exclusions(source)
     exclusions = exclusions[exclusions["ticker"].isin(tickers)].reset_index(drop=True)
     actions = store.read_corporate_actions(tickers)
