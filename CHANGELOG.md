@@ -6,6 +6,10 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Lab statistics diagnostics (#92):** report the fraction of CSCV splits at median rank
+  alongside PBO, and document the different trial inclusion rules for DSR variance and PBO.
+
 ### Added
 - **Lab meta-backtest (P1-T23):** executable historical replays of gated selection, equal
   strategy weights, the last-window winner and S17, with per-horizon reports and ADR-004

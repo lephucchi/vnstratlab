@@ -384,8 +384,8 @@ not truly out-of-sample for them. Lab reports always split performance at
 ### As implemented (P1-T21)
 
 `vnstratlab.lab.stats`, `vnstratlab lab stats [--horizon H] [--source S] [--mode M]`, the
-`lab_stats` task of `backtest_all` (after `backtest`, executable mode) and
-`GET /api/lab/stats?horizon=&source=`.
+`lab_stats` task of `backtest_all` (after `backtest`, preferring executable if both modes run) and
+`GET /api/lab/stats?horizon=&source=&mode=`.
 
 - **Sharpe** is per period (not annualised): mean / sample std (ddof 1), NaN when std is 0 or
   there are fewer than 2 periods. Skewness (gamma3) and **non-excess** kurtosis (gamma4, a normal
@@ -403,14 +403,20 @@ not truly out-of-sample for them. Lab reports always split performance at
   in-sample Sharpe is picked; omega = rank / (N + 1) out-of-sample; PBO = share of logit <= 0. The
   matrix holds the trials with at least `min_periods` historical periods, aligned on the
   `period_end` they all share; fewer than 2 such trials or fewer common rows than blocks gives NaN.
-  PBO is a property of the horizon and is repeated on its rows.
+  With an odd number of trials, the median rank maps to omega = 0.5 and lambda = 0. Average
+  ranks from ties can also map to the median. These splits count toward PBO under the
+  `lambda <= 0` convention. The effect can push PBO above 0.5 for small pools even under noise.
+  `pbo_zero_fraction` (CLI `PBO L=0`) reports the fraction of evaluated splits at the median.
+  Both fields are repeated on each historical row and are missing when CSCV has no valid splits.
 - **Segments:** DSR, PBO and the gate-1 verdicts use the historical (in-sample by design) segment;
   the forward segment row reports periods, Sharpe, skew and kurtosis only.
 - **Storage:** `lab.duckdb` table `trial_stats(trial_id, horizon, mode, source, segment, periods,
-  sr, skew, kurt, dsr, n_trials, var_sr, pbo, computed_at, feature_version, engine_version)`,
+  sr, skew, kurt, dsr, n_trials, var_sr, pbo, computed_at, feature_version, engine_version,
+  pbo_zero_fraction)`,
   replaced per (source, horizon, mode). The CLI and the endpoint add `periods_ok`, `dsr_ok`,
   `pbo_ok` (periods >= `min_periods`, DSR >= `dsr_min`, PBO <= `pbo_max`; `lab.gate1`, read only).
-  No selection yet (P1-T22).
+  Older stored results give a missing `pbo_zero_fraction` until the statistics for that mode
+  are recomputed. The diagnostic does not change the PBO threshold used by P1-T22.
 
 ## 13. Reproducibility
 

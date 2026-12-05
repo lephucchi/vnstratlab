@@ -42,6 +42,7 @@ OOS_COLUMNS = (
 )
 MODES = ("ideal", "executable")
 STATS_TABLE = "trial_stats"
+PBO_ZERO_FRACTION = "pbo_zero_fraction"
 STATS_COLUMNS = (
     "trial_id",
     "horizon",
@@ -59,6 +60,7 @@ STATS_COLUMNS = (
     "computed_at",
     "feature_version",
     "engine_version",
+    PBO_ZERO_FRACTION,
 )
 
 
@@ -105,6 +107,9 @@ class LabStore(TrialRegistry):
                     engine_version VARCHAR NOT NULL,
                     PRIMARY KEY (trial_id, mode, source, segment)
                 )"""
+            )
+            self._con.execute(
+                f"ALTER TABLE {STATS_TABLE} ADD COLUMN IF NOT EXISTS {PBO_ZERO_FRACTION} DOUBLE"
             )
             self._con.execute(
                 """CREATE TABLE IF NOT EXISTS selection_runs (
@@ -282,11 +287,18 @@ class LabStore(TrialRegistry):
         self, *, source: str | None = None, horizon: str | None = None, mode: str | None = None
     ) -> pd.DataFrame:
         """Stored ``trial_stats`` rows (``STATS_COLUMNS``), ordered by horizon, trial, segment."""
-        row = self._con.execute(
-            "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [STATS_TABLE]
-        ).fetchone()
-        if row is None:
+        columns = {
+            row[0]
+            for row in self._con.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+                [STATS_TABLE],
+            ).fetchall()
+        }
+        if not columns:
             return pd.DataFrame(columns=list(STATS_COLUMNS))
+        projection = list(STATS_COLUMNS)
+        if PBO_ZERO_FRACTION not in columns:
+            projection[-1] = f"NULL::DOUBLE AS {PBO_ZERO_FRACTION}"
         where: list[str] = []
         args: list[str] = []
         for column, value in (("source", source), ("horizon", horizon), ("mode", mode)):
@@ -295,7 +307,7 @@ class LabStore(TrialRegistry):
                 args.append(value)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         return self._con.execute(
-            f"SELECT {', '.join(STATS_COLUMNS)} FROM {STATS_TABLE} {clause} "  # noqa: S608
+            f"SELECT {', '.join(projection)} FROM {STATS_TABLE} {clause} "  # noqa: S608
             "ORDER BY horizon, trial_id, mode, segment",
             args,
         ).df()

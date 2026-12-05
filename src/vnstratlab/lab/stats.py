@@ -197,6 +197,7 @@ class HistoricalEvidence(NamedTuple):
     dsr: dict[str, float]
     var_sr: float
     pbo: float
+    pbo_zero_fraction: float
 
 
 def historical_evidence(
@@ -212,14 +213,17 @@ def historical_evidence(
     var_sr = float(np.var(finite, ddof=1)) if len(finite) >= 2 else math.nan
     eligible = [returns for returns in series.values() if len(returns) >= min_periods]
     pbo = math.nan
+    zero_fraction = math.nan
     if len(eligible) >= 2:
         aligned = pd.concat(eligible, axis=1).sort_index().dropna()
-        pbo, _ = pbo_cscv(aligned.to_numpy(), s, seed=seed)
+        pbo, lambdas = pbo_cscv(aligned.to_numpy(), s, seed=seed)
+        if lambdas:
+            zero_fraction = lambdas.count(0.0) / len(lambdas)
     dsr = {}
     for tid, returns in series.items():
         skew, kurt = skew_kurt(returns.to_numpy())
         dsr[tid] = deflated_sharpe(sharpes[tid], len(returns), skew, kurt, len(series), var_sr).dsr
-    return HistoricalEvidence(dsr, var_sr, pbo)
+    return HistoricalEvidence(dsr, var_sr, pbo, zero_fraction)
 
 
 def trial_stats(
@@ -294,6 +298,7 @@ def trial_stats(
                     "computed_at": stamp,
                     "feature_version": rec.feature_version,
                     "engine_version": rec.engine_version,
+                    "pbo_zero_fraction": evidence.pbo_zero_fraction if historical else math.nan,
                 }
             )
     return pd.DataFrame(rows, columns=list(STATS_COLUMNS))
