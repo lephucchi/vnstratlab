@@ -1238,9 +1238,59 @@ def stock(
 
 
 @app.command("meta-backtest")
-def meta_backtest(horizon: Annotated[Horizon, typer.Option("--horizon")]) -> None:
-    """Backtest the lab itself against equal weight and 'pick last winner'."""
-    _not_implemented("P1-T23")
+def meta_backtest(
+    horizon: Annotated[Horizon, typer.Option("--horizon")],
+    source: Annotated[
+        str | None, typer.Option("--source", help="Data source; default data.source in config.")
+    ] = None,
+    asof: Annotated[
+        str | None, typer.Option("--asof", help="Last available close (YYYY-MM-DD).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Also write the Markdown report to this directory.")
+    ] = None,
+) -> None:
+    """Replay the gated selector, two naive selectors and S17 through the executable simulator."""
+    import duckdb
+
+    from vnstratlab.data.protocol import SourceError
+    from vnstratlab.lab.meta_backtest import (
+        MetaBacktestError,
+        format_meta_backtest,
+        run_meta_backtest,
+    )
+    from vnstratlab.lab.trials import TrialError
+    from vnstratlab.lab.walkforward import WalkForwardError
+
+    _tolerant_output()
+    cfg = _load_cfg_or_exit()
+    cutoff = _parse_date(asof, "--asof")
+    try:
+        result = run_meta_backtest(
+            cfg,
+            get_paths(),
+            source or cfg.data.source,
+            horizon.value,
+            asof=cutoff,
+        )
+        report = format_meta_backtest(result)
+        if out is not None:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"meta-backtest-{horizon.value}.md").write_text(
+                report, encoding="utf-8", newline="\n"
+            )
+    except (
+        MetaBacktestError,
+        WalkForwardError,
+        TrialError,
+        SourceError,
+        duckdb.Error,
+        OSError,
+        ValueError,
+    ) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(report, nl=False)
 
 
 @app.command()

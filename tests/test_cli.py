@@ -57,7 +57,6 @@ def test_version() -> None:
 @pytest.mark.parametrize(
     ("args", "card"),
     [
-        (["meta-backtest", "--horizon", "long"], "P1-T23"),
         (["stress", "--horizon", "medium"], "P1-T33"),
         (["daily", "--dry-run"], "P1-T26"),
     ],
