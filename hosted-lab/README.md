@@ -26,6 +26,20 @@ The public GitHub Pages intro can link to the protected Worker URL once it has b
   supplied by the owner. Automatic market coverage needs a licensed source with historical
   listings, prices, volumes and actions plus execution rules for each supported exchange.
 
+## Real-price signal pilot
+
+`/signals` reads a separate summary for CII and REE from the private portfolio bucket.
+The experimental rule watches the previous 20 closing prices and requires more than 1.5×
+their average volume to confirm either direction. It is independent of the synthetic engine.
+Only the derived summary is kept in R2, and old sessions stop showing an actionable label.
+
+The adapter uses VNDIRECT's Dchart history endpoint, following the general refresh pattern in
+[vnindex](https://github.com/tuanpham2004/vnindex/blob/main/app/services/market_updates.py).
+A response from that endpoint alone does not establish rights to run an unattended feed.
+After confirming those rights and testing the endpoint from Cloudflare, attach a weekday
+Cron Trigger after market close (UTC) and set the Worker variable `DCHART_DAILY_ENABLED=true`.
+A missing or mismatched session fails the update and leaves the prior report intact.
+
 To generate a local snapshot, install the Python project and run
 `python tools/build_private_lab.py --output lab.json`. To test the Worker handler without a
 Cloudflare account, run `node --test hosted-lab/worker.test.mjs` from the repository root.

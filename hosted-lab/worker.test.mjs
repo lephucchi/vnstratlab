@@ -1,10 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from './worker.mjs';
+import { assessDchart, scheduledSignals, signalPage } from './signals.mjs';
 
 const email = 'owner@example.com';
 const ctx = { access: { getIdentity: async () => ({ email }) } };
 const request = new Request('https://lab.example.com/');
+
+function signalBars(close, volume) {
+  const start = Date.UTC(2025, 1, 20) / 1000;
+  return {
+    s: 'ok', t: Array.from({ length: 21 }, (_, i) => start + i * 86_400),
+    c: [...Array(20).fill(10), close], v: [...Array(20).fill(1000), volume],
+  };
+}
+
+test('requires volume confirmation and excludes the decision bar from both ranges', () => {
+  const date = '2025-03-12';
+  assert.equal(assessDchart('CII', signalBars(10.5, 1500), date).reason, 'unconfirmed_up');
+  assert.equal(assessDchart('CII', signalBars(10.5, 1501), date).signal, 'add');
+  assert.equal(assessDchart('REE', signalBars(9.5, 1501), date).signal, 'trim');
+  const inside = assessDchart('REE', signalBars(10, 2000), date);
+  assert.equal(inside.signal, 'hold');
+  assert.equal(inside.upper, 10_000);
+  assert.throws(() => assessDchart('REE', signalBars(9, 2000), date), /discontinuity/);
+  assert.throws(() => assessDchart('REE', signalBars(10, 2000), '2025-03-13'), /incomplete/);
+});
+
+test('hides the current action for stale signals and leaves the timer inert by default', async () => {
+  await scheduledSignals({ scheduledTime: Date.UTC(2025, 2, 12, 9) }, {});
+  const signal = assessDchart('CII', signalBars(10.5, 2000), '2025-03-12');
+  const env = { PORTFOLIO: { get: async () => ({ size: 200, json: async () => ({
+    session: '2025-03-12', source: 'Fixture', signals: [signal],
+  }) }) } };
+  const active = await signalPage(env, {}, Date.UTC(2025, 2, 13, 8, 59));
+  assert.match(await active.text(), /Cân nhắc mua thêm/);
+  const stale = await signalPage(env, {}, Date.UTC(2025, 2, 13, 9));
+  const page = await stale.text();
+  assert.match(page, /Chờ phiên mới/);
+  assert.doesNotMatch(page, /Cân nhắc mua thêm/);
+});
 
 test('denies requests without the verified owner identity before reading R2', async () => {
   const env = { OWNER_EMAIL: email, LAB: { get: () => assert.fail('unexpected R2 read') } };
