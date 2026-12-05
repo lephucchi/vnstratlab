@@ -1,0 +1,18 @@
+name: Private Lab publication
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 16 * * *"
+      timezone: Asia/Ho_Chi_Minh
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || vars.LAB_PILOT_ENABLED == 'true'
+    # Pin both the workflow and the engine to the same reviewed revision.
+    uses: lephucchi/vnstratlab/.github/workflows/private-lab.yml@52fbc7629bca3443b2d1f9f7dd3fdf8549fea6c0
+    with:
+      engine_ref: 52fbc7629bca3443b2d1f9f7dd3fdf8549fea6c0
