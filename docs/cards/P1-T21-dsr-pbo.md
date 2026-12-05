@@ -3,7 +3,7 @@ id: P1-T21
 title: Lab statistics — Sharpe, Deflated Sharpe Ratio, PBO (CSCV)
 milestone: M1.5 Lab
 release: v0.2.0
-status: in-progress
+status: done
 branch: feat/P1-T21-dsr-pbo
 due: 2026-11-30
 ---
@@ -42,13 +42,24 @@ due: 2026-11-30
 #### Storage, CLI, API, Console
 
 - `lab.duckdb` table `trial_stats(trial_id, horizon, mode, source, segment, periods, sr,
-  skew, kurt, dsr, n_trials, var_sr, pbo, computed_at, feature_version, engine_version)`.
+  skew, kurt, dsr, n_trials, var_sr, pbo, computed_at, feature_version, engine_version,
+  pbo_zero_fraction)`.
 - `vnstratlab lab stats [--horizon H] [--source S] [--mode M]` prints the table with
-  gate-1 pass/fail columns (DSR ≥ dsr_min, PBO ≤ pbo_max, periods ≥ min_periods) — no
-  selection yet (P1-T22). `GET /api/lab/stats` accepts `horizon`, `source` and `mode`; the
+  gate-1 pass/fail columns (DSR ≥ dsr_min, PBO ≤ pbo_max, periods ≥ min_periods).
+  `GET /api/lab/stats` accepts `horizon`, `source` and `mode`; the
   default mode is `executable`. The `lab_stats` task summarizes gate counts for the mode
   just run, preferring executable when the backtest ran both modes. The pipeline's `cli`
   field stays `vnstratlab backtest --all`.
+
+#### Trial inclusion differences (#92)
+
+- DSR counts every current registered trial of the horizon in `N`. Its variance `V` includes
+  every finite historical Sharpe, including trials with fewer observations than the gate's
+  `min_periods`. An extreme Sharpe from a short history can increase `V` and raise the deflated
+  benchmark `SR0`. Trials still need `min_periods` to pass gate 1.
+- PBO excludes trials below `min_periods` before aligning the remaining historical returns.
+  It reports the fraction of splits with logit zero as a diagnostic for small or odd trial
+  pools. Those splits remain part of PBO under the `lambda <= 0` convention.
 
 #### Acceptance criteria
 

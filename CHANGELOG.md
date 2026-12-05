@@ -6,6 +6,10 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Lab statistics diagnostics (#92):** report the fraction of CSCV splits at median rank
+  alongside PBO, and document the different trial inclusion rules for DSR variance and PBO.
+
 ### Added
 - **Local paper books (P1-T24):** `paper advance` and `paper status` use three independent
   executable books driven by saved lab selections. Journalled session inputs support restart-safe

@@ -1050,13 +1050,14 @@ def lab_stats(
         return "pass" if v else "FAIL"
 
     header = f"{'trial':<18}{'hz':<7}{'T':>4}{'SR':>8}{'skew':>8}{'kurt':>7}{'DSR':>7}{'N':>4}  "
-    typer.echo(header + f"{'PBO':>6}  periods dsr  pbo   fwd T")
+    typer.echo(header + f"{'PBO':>6} {'PBO L=0':>8}  periods dsr  pbo   fwd T")
     rows: list[dict[Any, Any]] = hist.to_dict("records")
     for r in rows:
         typer.echo(
             f"{r['trial_id']:<18}{r['horizon']:<7}{int(r['periods']):>4}{num(r['sr'], '.3f'):>8}"
             f"{num(r['skew'], '.2f'):>8}{num(r['kurt'], '.2f'):>7}{num(r['dsr'], '.3f'):>7}"
-            f"{int(r['n_trials']):>4}  {num(r['pbo'], '.3f'):>6}  "
+            f"{int(r['n_trials']):>4}  {num(r['pbo'], '.3f'):>6} "
+            f"{num(r['pbo_zero_fraction'], '.1%'):>8}  "
             f"{mark(r['periods_ok']):<7} {mark(r['dsr_ok']):<5}{mark(r['pbo_ok']):<5} "
             f"{fwd_periods[r['trial_id']]}"
         )
