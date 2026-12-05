@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795702965736,
+  "lastUpdate": 1796451540518,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2053,6 +2053,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0008249348844277499",
             "extra": "mean: 23.505779250001524 msec\nrounds: 12"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b6181badf9c4fa3868b2c8188b35f1e28f36d3ed",
+          "message": "Merge pull request #101 from lephucchi/codex/back-merge-v0.1.0\n\nchore(release): merge v0.1.0 back into develop",
+          "timestamp": "2026-12-05T13:18:19+07:00",
+          "tree_id": "897c2600a51b27dcdccec28544e01ac0a6777315",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/b6181badf9c4fa3868b2c8188b35f1e28f36d3ed"
+        },
+        "date": 1796451540267,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 3.085311151907091,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007804937281486079",
+            "extra": "mean: 324.1164183333278 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 77.84586782847188,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000198583096918369",
+            "extra": "mean: 12.8458969999979 msec\nrounds: 19"
           }
         ]
       }
