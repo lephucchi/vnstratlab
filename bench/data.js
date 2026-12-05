@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796452256715,
+  "lastUpdate": 1796452727594,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2167,6 +2167,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0004908750439347313",
             "extra": "mean: 11.086579263157523 msec\nrounds: 19"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ab25b6bb8cbe1d99f84fb0b60d3cb210dd51a5be",
+          "message": "feat(lab): replay selection and executable baselines walk-forward (#104)\n\n* fix(lab): keep ideal and executable statistics separate\n\n* feat(lab): select strategies with SPA, MCS and capped weights\n\n* feat(lab): replay selection and executable baselines walk-forward\n\n* fix(lab): collapse equivalent models before MCS\n\n* fix(lab): enforce trial registration cutoffs in meta-backtests\n\n* fix(lab): bound replay evidence by runnable trials\n\n* fix(types): distinguish rebuilt trials from strategies\n\n* docs(lab): record release sync and lab verification\n\n---------\n\nCo-authored-by: Le Phuc Chi <lephucchi@users.noreply.github.com>",
+          "timestamp": "2026-12-05T13:38:04+07:00",
+          "tree_id": "1e18b337fd9d134e87eb4923addbecf727ee3eb3",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/ab25b6bb8cbe1d99f84fb0b60d3cb210dd51a5be"
+        },
+        "date": 1796452726989,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 2.6752466082006197,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01449130684836017",
+            "extra": "mean: 373.79731533333427 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 61.428318484311994,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00018737031623099583",
+            "extra": "mean: 16.27913679999864 msec\nrounds: 15"
           }
         ]
       }
