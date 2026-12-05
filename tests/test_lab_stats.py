@@ -247,8 +247,42 @@ def test_trial_stats_counts_every_registered_trial_in_n(lab: LabStore) -> None:
     assert not math.isnan(hist.loc[spec("a").trial_id, "dsr"])
     assert hist["pbo"].nunique() == 1  # over the 3 eligible trials, repeated
     assert not math.isnan(hist["pbo"].iloc[0])
+    eligible = [lab.oos_returns(spec(n).trial_id)["ret"].to_numpy() for n in ("a", "b", "c")]
+    _, logits = pbo_cscv(np.column_stack(eligible), seed=7)
+    assert 0 < hist["pbo_zero_fraction"].iloc[0] == pytest.approx(logits.count(0.0) / len(logits))
     assert (got[got["segment"] == "forward"]["periods"] == 0).all()
     assert got["dsr"][got["segment"] == "forward"].isna().all()
+    assert got.loc[got["segment"] == "forward", "pbo_zero_fraction"].isna().all()
+
+
+def test_pbo_zero_fraction_reads_and_upgrades_legacy_store(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.duckdb"
+    with LabStore(path) as lab:
+        # Three equal returns histories make every selected model rank at the median.
+        returns = np.random.default_rng(29).normal(0.0, 0.02, 64)
+        for name in ("a", "b", "c"):
+            put(lab, spec(name), returns)
+        got = trial_stats(lab, "synthetic", "short", min_periods=52, seed=7)
+        historical = got[got["segment"] == "historical"]
+        assert historical["pbo"].eq(1.0).all()
+        assert historical["pbo_zero_fraction"].eq(1.0).all()
+        lab.replace_trial_stats(got, "synthetic", "short", "executable")
+        lab._con.execute("ALTER TABLE trial_stats DROP COLUMN pbo_zero_fraction")
+
+    before = path.read_bytes()
+    with LabStore(path, read_only=True) as lab:
+        old = lab.trial_stats_rows()
+        assert len(old) == len(got)
+        assert old["pbo_zero_fraction"].isna().all()
+    assert path.read_bytes() == before
+
+    with LabStore(path) as lab:
+        assert lab.trial_stats_rows()["pbo_zero_fraction"].isna().all()
+        lab.replace_trial_stats(got, "synthetic", "short", "executable")
+        persisted = lab.trial_stats_rows()
+        assert (
+            persisted.loc[persisted["segment"] == "historical", "pbo_zero_fraction"].eq(1.0).all()
+        )
 
 
 def test_trial_stats_splits_historical_and_forward(lab: LabStore) -> None:
@@ -333,6 +367,7 @@ def test_cli_pipeline_and_endpoint_on_a_backtest(
     assert "SYNTHETIC DATA" in out.output
     assert "S17" not in out.output  # trial ids, not strategy names, are listed
     assert "gate 1:" in out.output
+    assert "PBO L=0" in out.output
     assert "pass" in out.output.lower()
     one = runner.invoke(app, ["lab", "stats", "--source", "synthetic", "--horizon", "long"])
     assert one.exit_code == 0
@@ -345,6 +380,7 @@ def test_cli_pipeline_and_endpoint_on_a_backtest(
     assert [t["id"] for t in tasks] == ["features", "backtest", "lab_stats", "report"]
     body = client.get("/api/lab/stats", params={"source": "synthetic"}).json()
     assert body["synthetic"] is True
+    assert "pbo_zero_fraction" in body["columns"]
     assert {"dsr", "pbo", "n_trials", "dsr_ok", "pbo_ok", "periods_ok"} <= set(body["columns"])
     assert {r["segment"] for r in body["rows"]} == {"historical", "forward"}
     assert {r["horizon"] for r in body["rows"]} == {"short", "medium", "long"}
