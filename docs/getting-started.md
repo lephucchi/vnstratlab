@@ -168,6 +168,38 @@ prevent a statistical comparison.
 Each cycle records its source, horizon, cutoff, tests, weights and outcome in `selection_runs`
 in `lab.duckdb`. `--dry-run` computes the same evidence without creating or writing the store.
 
+### Meta-backtest: `vnstratlab meta-backtest`
+
+After an executable backtest, replay the lab's historical decisions through the simulator:
+
+```bash
+vnstratlab meta-backtest --source synthetic --retrospective --horizon short --out docs/reports
+vnstratlab meta-backtest --source synthetic --retrospective --horizon medium --out docs/reports
+vnstratlab meta-backtest --source synthetic --retrospective --horizon long --out docs/reports
+```
+
+The report compares the gated lab, equal weight of all runnable strategies, the last-window
+winner and the S17 benchmark. Each selector sees completed returns as of its decision close
+and runs a separate executable book with the same starting capital and costs. By default it
+uses only trials registered before that decision date in Vietnam. `--asof YYYY-MM-DD` bounds
+the replay. `--retrospective` fixes the trial family for synthetic diagnostics only.
+The lab and its strategy-based comparators use the risk layer. Standalone S17 does not.
+
+The command prints Markdown to stdout. `--out` also saves it, and `--dry-run` skips saving.
+Keep reports based on your real market store
+outside the repository. Synthetic reports demonstrate reproducibility and do not determine
+whether the selector changes under [ADR-004](adr/ADR-004-selection-method.md).
+
+To reproduce the checked-in synthetic reports, use a fresh application home and the packaged
+defaults. Prepare the store with these commands before running the three reports above:
+
+```bash
+vnstratlab ingest --source synthetic --from 2015-01-01 --to 2020-12-31
+vnstratlab data rebuild --source synthetic
+vnstratlab features build --source synthetic
+vnstratlab backtest --all --source synthetic --register --mode executable
+```
+
 ### Which stocks now, and one stock in detail: `recommend` and `stock`
 
 Both are read-only on your stores, need the same prerequisites as `backtest` (a store with

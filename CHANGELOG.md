@@ -7,6 +7,9 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Lab meta-backtest (P1-T23):** executable historical replays of gated selection, equal
+  strategy weights, the last-window winner and S17, with per-horizon reports and ADR-004
+  switching evidence.
 - **Gated strategy selection (P1-T22):** `vnstratlab lab --horizon H` evaluates executable trial
   returns against an after-cost S17 benchmark using DSR, PBO, SPA and MCS, caps the shrunk Hedge
   weights, and records `selection_runs` with `hold_benchmark` when no selection qualifies.
