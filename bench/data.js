@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796451540518,
+  "lastUpdate": 1796451582750,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2091,6 +2091,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000198583096918369",
             "extra": "mean: 12.8458969999979 msec\nrounds: 19"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c56c387df0b4b3dd29d0ab90ceb6d847573426be",
+          "message": "fix(lab): keep ideal and executable statistics separate (#102)\n\n* docs(release): v0.1.0 readiness report (G3)\n\nLean G3 per owner decision 2026-11-26: G3.1-G3.3 N/A (v0.2 cards), engine determinism and S17 hand check on synthetic data, real-data sanity run (aggregates only), hygiene. Verdict: Not ready until C1-C3 (version bump and rc, README, circuit-breaker disclosure).\n\n* chore(release): v0.1.0 (#83)\n\nG3 conditions C1 (version 0.1.0, CHANGELOG 0.1.0 section) and C2 (README/README.vi corrected, dead qa-gates anchor). No tag. Light tier (manager).\n\n* fix(engine): backport X-65 and X-breaker to release v0.1.0 (#95)\n\nG3 C3 (R1, R2) and #65 for v0.1.0rc1.\n\n* chore(release): v0.1.0rc1 (#97)\n\nVersion for the release candidate tag.\n\n* chore(release): finalize v0.1.0 metadata and G3 evidence\n\n* fix(types): declare dates from pandas timestamps\n\n* fix(lab): keep ideal and executable statistics separate\n\n---------\n\nCo-authored-by: Le Phuc Chi <lephucchi@users.noreply.github.com>",
+          "timestamp": "2026-12-05T13:19:01+07:00",
+          "tree_id": "fba7c29016a7c43322fd9df112d919529b5104c9",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/c56c387df0b4b3dd29d0ab90ceb6d847573426be"
+        },
+        "date": 1796451582047,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 2.194466764264308,
+            "unit": "iter/sec",
+            "range": "stddev: 0.023660030762268622",
+            "extra": "mean: 455.6915676666667 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 56.169671294006314,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00028614851175136493",
+            "extra": "mean: 17.803201923076 msec\nrounds: 13"
           }
         ]
       }
