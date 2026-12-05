@@ -6,5 +6,8 @@
   "upload_source_maps": true,
   "workers_dev": true,
   "preview_urls": false,
-  "r2_buckets": [{ "binding": "LAB", "bucket_name": "vnstratlab" }]
+  "r2_buckets": [
+    { "binding": "LAB", "bucket_name": "vnstratlab" },
+    { "binding": "PORTFOLIO", "bucket_name": "vnstratlab-portfolios" }
+  ]
 }
