@@ -7,6 +7,9 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Local paper books (P1-T24):** `paper advance` and `paper status` use three independent
+  executable books driven by saved lab selections. Journalled session inputs support restart-safe
+  replay, with daily holdings, fills and equity stored locally in SQLite.
 - **Lab meta-backtest (P1-T23):** executable historical replays of gated selection, equal
   strategy weights, the last-window winner and S17, with per-horizon reports and ADR-004
   switching evidence.

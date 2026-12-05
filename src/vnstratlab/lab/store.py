@@ -13,6 +13,7 @@ of ``trial_registry.registered_at``; engine.md section 12), fixed when the row i
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -60,6 +61,16 @@ STATS_COLUMNS = (
     "feature_version",
     "engine_version",
 )
+
+
+@dataclass(frozen=True)
+class SelectionRecord:
+    run_id: str
+    horizon: str
+    asof: date
+    created_at: datetime
+    weights: dict[str, float]
+    benchmark_weight: float
 
 
 class LabStore(TrialRegistry):
@@ -126,7 +137,9 @@ class LabStore(TrialRegistry):
     def __enter__(self) -> LabStore:
         return self
 
-    def append_selection(self, source: str, horizon: str, decision: Selection) -> str:
+    def append_selection(
+        self, source: str, horizon: str, decision: Selection, *, now: datetime | None = None
+    ) -> str:
         """Append a complete strategy selection in one statement and return the run id."""
         if self.read_only:
             raise TrialError("lab store opened read-only: cannot append selection_runs")
@@ -141,7 +154,7 @@ class LabStore(TrialRegistry):
                 source,
                 horizon,
                 decision.asof,
-                datetime.now(UTC),
+                now if now is not None else datetime.now(UTC),
                 json.dumps(decision.gate1_passed),
                 decision.spa_pvalue,
                 json.dumps(decision.mcs_members),
@@ -152,6 +165,25 @@ class LabStore(TrialRegistry):
             ],
         )
         return run_id
+
+    def selection_records(self, source: str, through: date) -> list[SelectionRecord]:
+        """Most recent as-of selections first. Older lab stores may have no selection table."""
+        if not self._con.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_name = 'selection_runs'"
+        ).fetchone():
+            return []
+        rows = self._con.execute(
+            """SELECT run_id, horizon, "asof", created_at, weights_json, benchmark_weight
+               FROM selection_runs WHERE source = ? AND "asof" <= ?
+               ORDER BY "asof" DESC, created_at DESC, run_id DESC""",
+            [source, through],
+        ).fetchall()
+        return [
+            SelectionRecord(
+                run_id, horizon, asof, created_at, json.loads(weights), benchmark_weight
+            )
+            for run_id, horizon, asof, created_at, weights, benchmark_weight in rows
+        ]
 
     def _has_oos(self) -> bool:
         row = self._con.execute(

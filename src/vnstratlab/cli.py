@@ -1237,6 +1237,101 @@ def stock(
     typer.echo(format_analysis(result.state["analysis"]))
 
 
+paper_app = typer.Typer(help="Advance and inspect the three locally simulated paper books.")
+app.add_typer(paper_app, name="paper")
+
+
+def _paper_source(source: str | None, cfg: AppConfig) -> str:
+    from vnstratlab.data.protocol import source_names
+
+    selected = source or cfg.data.source
+    if selected not in source_names():
+        raise typer.BadParameter(f"unknown source {selected!r}", param_hint="--source")
+    return selected
+
+
+def _show_paper_books(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        typer.echo("No paper sessions recorded.")
+    for row in rows:
+        typer.echo(
+            f"{row['book']} {row['date']} | equity {row['equity']:,.0f} VND | "
+            f"cash available {row['cash_available']:,.0f} | cash pending {row['cash_pending']:,.0f}"
+        )
+        for pos in row.get("positions", []):
+            typer.echo(f"  {pos['ticker']} {pos['shares']:g} shares ({pos['sellable']:g} sellable)")
+
+
+@paper_app.command("advance")
+def advance_paper_books(
+    through: Annotated[str, typer.Option("--to", help="Last completed session (YYYY-MM-DD).")],
+    start: Annotated[
+        str | None,
+        typer.Option("--from", help="First book date, required for the initial advance."),
+    ] = None,
+    source: Annotated[str | None, typer.Option("--source")] = None,
+    dry_run: DryRun = False,
+) -> None:
+    """Replay saved inputs and record new completed sessions in the local paper ledger."""
+    import sqlite3
+
+    import duckdb
+
+    from vnstratlab.data.protocol import SourceError
+    from vnstratlab.journal.paper import PaperError
+    from vnstratlab.lab.trials import TrialError
+    from vnstratlab.lab.walkforward import WalkForwardError, data_label
+    from vnstratlab.portfolio.paper import advance_paper
+
+    cfg = _load_cfg_or_exit()
+    name = _paper_source(source, cfg)
+    cutoff = _parse_date(through, "--to")
+    if cutoff is None:
+        raise typer.BadParameter("give a date", param_hint="--to")
+    try:
+        result = advance_paper(
+            cfg,
+            get_paths(),
+            name,
+            first=_parse_date(start, "--from"),
+            through=cutoff,
+            dry_run=dry_run,
+        )
+    except (
+        PaperError,
+        SourceError,
+        TrialError,
+        WalkForwardError,
+        duckdb.Error,
+        sqlite3.Error,
+        ValueError,
+    ) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(data_label(name))
+    verb = "would record" if dry_run else "recorded"
+    typer.echo(f"{verb} {result.sessions_added} new paper session(s)")
+    _show_paper_books(result.rows)
+
+
+@paper_app.command("status")
+def paper_books_status(source: Annotated[str | None, typer.Option("--source")] = None) -> None:
+    """Read the last daily equity and holdings from the local journal."""
+    import sqlite3
+
+    from vnstratlab.lab.walkforward import data_label
+    from vnstratlab.portfolio.paper import paper_status
+
+    name = _paper_source(source, _load_cfg_or_exit())
+    try:
+        rows = paper_status(get_paths(), name)
+    except sqlite3.Error as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(data_label(name))
+    _show_paper_books(rows)
+
+
 @app.command("meta-backtest")
 def meta_backtest(
     horizon: Annotated[Horizon, typer.Option("--horizon")],

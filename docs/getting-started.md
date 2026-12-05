@@ -200,6 +200,30 @@ vnstratlab features build --source synthetic
 vnstratlab backtest --all --source synthetic --register --mode executable
 ```
 
+### Local paper books
+
+After ingest, rebuild, feature generation and a lab selection, use the `paper` commands to
+track simulated fills and daily equity in three independent portfolios:
+
+```bash
+vnstratlab paper advance --from 2026-12-01 --to 2026-12-04 --dry-run
+vnstratlab paper advance --from 2026-12-01 --to 2026-12-04
+vnstratlab paper advance --to 2026-12-07
+vnstratlab paper status
+```
+
+The example dates can be replaced with sessions already closed and available in the local
+store. `--from` is required the first time. `--source synthetic` uses a separate journal for
+offline experiments. Each book uses `books.<horizon>.capital_vnd` as starting capital. On its
+scheduled decision day the book uses the latest compatible selection with as-of and creation
+dates through that day in Vietnam. Evening selections can apply from the next open. Existing
+books stay in cash until a selection becomes eligible and a decision day is reached.
+
+Restarting or rerunning keeps earlier journal records fixed. Each new advance replays the saved
+session inputs under the original execution settings. Use a separate app home for different
+capital, market, risk, or cost settings. `paper status` shows the last close and held shares,
+including those ready for sale within the simulator.
+
 ### Which stocks now, and one stock in detail: `recommend` and `stock`
 
 Both are read-only on your stores, need the same prerequisites as `backtest` (a store with
