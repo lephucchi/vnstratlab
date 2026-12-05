@@ -42,4 +42,8 @@ date       | card   | PR / commit      | summary                                
 2026-11-26 | P1-T28a | PR #74 squash   | Console UI (Vietnamese, offline): animated 6-step guide, Airflow-like runs grid and live DAG with logs, data and results pages | 1125 passed, 95.6% | light tier (manager)
 2026-11-26 | X-trim | PR #73 squash    | owner decision: lean tests, full G2 only for engine/finance/statistics math, 1 round; PR CI ubuntu+windows py3.12; 28 tests removed (227 s -> 135 s); autouse temp APP_HOME | 1080 passed, 95.6% | light tier (manager)
 2026-11-26 | X-po-demo | PR #75, #76     | PO dashboard Demo sản phẩm: synthetic demo run and Console screenshots in Pages, demo DAG/logs/results in the encrypted payload, shared guide data | 1129 passed | light tier (manager); first Pages run green
+2026-12-05 | release | PR #101 merge | Back-merge v0.1.0 from main, retain newer Console and unreleased lab features | CI green | light tier
+2026-12-05 | #92 (mode) | PR #102 squash | Filter lab stats by mode, preserve executable as the API and dual-run summary default | 12 targeted; CI green | light tier
+2026-12-05 | P1-T22 | PR #103 squash | Executable selection with gate 1, SPA, MCS and capped Hedge weights; persist selection evidence | 44 targeted; CI green | full G2 approve after equivalent-model fix
+2026-12-05 | P1-T23 | PR #104 | Executable meta-backtest and three synthetic reports; point-in-time registration and runnable evidence windows | 11 targeted selector and meta tests; reports reproduced | full G2 approve after registration fix
 ```
