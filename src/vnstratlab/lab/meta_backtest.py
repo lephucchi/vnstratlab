@@ -193,9 +193,9 @@ def run_meta_backtest(
     registered_dates = {rec.trial_id: rec.registered_at.astimezone(VN_TZ).date() for rec in records}
     runnable = {}
     for record in records:
-        strategy = rebuild_trial(record)
-        if not isinstance(strategy, str):
-            runnable[record.trial_id] = strategy[0]
+        rebuilt = rebuild_trial(record)
+        if not isinstance(rebuilt, str):
+            runnable[record.trial_id] = rebuilt[0]
     if not runnable:
         raise MetaBacktestError("no registered trial can be replayed for this horizon")
     available = history.returns.loc[:, list(runnable)].copy()
