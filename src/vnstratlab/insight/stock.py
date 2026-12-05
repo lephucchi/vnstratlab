@@ -374,7 +374,7 @@ def stage_features(st: StockState) -> dict[str, Any]:
 
 
 def _history_start(market: Market) -> date:
-    days = [pd.Timestamp(d).date() for d in market.session_dates]
+    days: list[date] = [pd.Timestamp(d).date() for d in market.session_dates]
     return days[min(WARMUP_SESSIONS, len(days) - 1)]
 
 

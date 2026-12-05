@@ -15,9 +15,9 @@ const LOOKS = [
 ];
 const BENCH_DASH = ["9 4", "3 3", "9 3 2 3"];
 
-// A benchmark row has a trial_id starting with "benchmark_" or "benchmark" in its label.
+// Benchmark rows have a "benchmark_" id or an explicit "(benchmark" label.
 // Packaged S17 trials are ordinary trials; they are only a fallback overlay when no benchmark rows exist.
-const isBenchmark = (row) => String(row.trial_id).startsWith("benchmark_") || /benchmark/i.test(String(row.trial));
+const isBenchmark = (row) => String(row.trial_id).startsWith("benchmark_") || /\(benchmark/i.test(String(row.trial));
 const isS17 = (row) => /^S17/.test(String(row.trial_id)) || /^S17/.test(String(row.trial));
 function fmtCell(col, v) {
   if (v === null || v === undefined) return "n/a";
