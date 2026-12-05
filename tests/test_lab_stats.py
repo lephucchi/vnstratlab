@@ -326,6 +326,7 @@ def test_cli_pipeline_and_endpoint_on_a_backtest(
     result.raise_for_failure()
     stats = result.state["lab_stats"]
     assert set(stats["segment"]) == {"historical", "forward"}
+    assert set(stats["mode"]) == {"executable"}
 
     out = runner.invoke(app, ["lab", "stats", "--source", "synthetic"])
     assert out.exit_code == 0, out.output
@@ -347,7 +348,22 @@ def test_cli_pipeline_and_endpoint_on_a_backtest(
     assert {"dsr", "pbo", "n_trials", "dsr_ok", "pbo_ok", "periods_ok"} <= set(body["columns"])
     assert {r["segment"] for r in body["rows"]} == {"historical", "forward"}
     assert {r["horizon"] for r in body["rows"]} == {"short", "medium", "long"}
+    assert body["mode"] == "executable"
+    assert {r["mode"] for r in body["rows"]} == {"executable"}
     only = client.get("/api/lab/stats", params={"source": "synthetic", "horizon": "short"}).json()
     assert {r["horizon"] for r in only["rows"]} == {"short"}
     assert client.get("/api/lab/stats", params={"horizon": "weekly"}).status_code == 422
+    assert client.get("/api/lab/stats", params={"mode": "both"}).status_code == 422
     assert client.get("/api/lab/stats", params={"source": "yahoo"}).json()["rows"] == []
+
+    ideal_run = run_pipeline(
+        home,
+        "backtest_all",
+        {"source": "synthetic", "strategy": "S17_equal_weight", "modes": "ideal"},
+    )
+    ideal_run.raise_for_failure()
+    assert set(ideal_run.state["lab_stats"]["mode"]) == {"ideal"}
+    ideal = client.get("/api/lab/stats", params={"source": "synthetic", "mode": "ideal"}).json()
+    assert ideal["mode"] == "ideal"
+    assert {r["mode"] for r in ideal["rows"]} == {"ideal"}
+    assert client.get("/api/lab/stats", params={"source": "synthetic"}).json() == body
