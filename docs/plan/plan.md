@@ -51,7 +51,7 @@ This document is research and engineering planning for an open-source project. I
 | D3 | Backend | FastAPI, bound to 127.0.0.1 in Phases 1–2 |
 | D4 | UI | Plain HTML, CSS, JavaScript. No framework, no build step, no chart library (charts are hand-written SVG) |
 | D5 | Notifications | One Telegram bot |
-| D6 | Data source (Phase 1) | `vnstock` (free Community tier), behind an adapter interface so the source can be swapped |
+| D6 | Data source (Phase 1) | ~~`vnstock` (free Community tier)~~ Superseded by [ADR-006](../adr/ADR-006-synthetic-first.md) and **[ADR-007](../adr/ADR-007-yahoo-interim-source.md)**: synthetic market for tests/CI/demo (P1-T36); **Yahoo Finance as interim user-side price source** (P1-T37); gaps tracked in `data/gaps.yaml` (P1-T38) |
 | D7 | News | **Not used in any signal in Phase 1.** Raw news is collected passively from Phase 1 so that Phase 2 has forward data |
 | D8 | Horizons | Short = 1 week (5 sessions), Medium = 3–6 months, Long = 1 year |
 | D9 | Capital | Three independent paper books, one per horizon, 11,000,000 VND each (section 4) |
@@ -207,12 +207,14 @@ class Executor(Protocol):
 | --- | --- | --- |
 | market.duckdb | `universe_membership` | ticker, index_code, effective_from, effective_to, source_url |
 | market.duckdb | `prices_daily` | ticker, date, open, high, low, close, volume, value, ref_price, ceiling, floor, source, ingested_at |
-| market.duckdb | `corporate_actions` | ticker, ex_date, type (cash/stock/bonus/rights), ratio_or_amount, source |
-| market.duckdb | `prices_adjusted` | ticker, date, adj_open … adj_close, adj_factor |
+| market.duckdb | `corporate_actions` | ticker, ex_date, type (cash/stock/bonus/rights), ratio_or_amount, source; optional `pay_date`, `listing_date` (ADR-003 §6, added by P1-T06) |
+| market.duckdb | `prices_adjusted` | ticker, date, source, price_basis, adj_open … adj_close, adj_factor, adj_version, dq_error, `signal_ok` (false = missing for features: outlier / dq_error / step-window / non-HOSE rows; P1-T06c) (signals; rebuilt per source, P1-T06) |
+| market.duckdb | `prices_exec` | ticker, date, source, open … close, volume, ref_price, ceiling, floor, price_basis, stock_factor (execution series the engine reads; `exec_reconstructed` for Yahoo rows, stored rows unchanged for raw/synthetic; P1-T06) |
+| market.duckdb | `exec_exclusions` | source, ticker, kind (`scale_discontinuity` / `precondition_unverifiable` / `dq_error` / `no_reference`), date, detail, `rows` (sessions covered by the row; P1-T06c) (what P1-T06 left out of `prices_exec`) |
 | market.duckdb | `fundamentals_q` | ticker, fiscal_period, metric, value, **published_at**, ingested_at |
 | market.duckdb | `features_daily` | ticker, date, feature columns…, feature_version |
 | market.duckdb | `news_raw` | news_id, ticker, published_at, title, body_or_url, source, collected_at |
-| lab.duckdb | `trial_registry` | trial_id, strategy_id, params_json, horizon, registered_at, rationale |
+| lab.duckdb | `trial_registry` | trial_id, strategy_id, params_json, horizon, strategy_code_hash, feature_version, engine_version, registered_at (UTC), rationale; append-only; `trial_id` hashes strategy id, canonical params, horizon and the three version columns (P1-T13) |
 | lab.duckdb | `oos_returns` | trial_id, period_end, ret_ideal, ret_exec, turnover |
 | lab.duckdb | `selection_runs` | run_id, horizon, asof, gate1_passed, spa_pvalue, mcs_members, weights_json, status |
 | journal.sqlite | `recommendations` | rec_id, horizon, asof, created_at, status (propose/hold_benchmark), targets_json, evidence_json |
@@ -269,7 +271,7 @@ Full process: [workflow.md](../workflow.md). Agent definitions: `.claude/agents/
 
 1. **No lookahead.** A value used at date `t` must have been knowable at the close of `t`. Fundamentals use `published_at`; if missing, assume availability 45 days after quarter end and flag it. News published after 14:45 counts for the next trading day.
 2. **No invented data.** Never type prices, fundamentals or news into code or fixtures except clearly synthetic test fixtures named `synthetic_*`.
-3. **Parameters are frozen.** Strategy params, gate thresholds, λ, η and risk limits come from `config.yaml`. A worker never edits them to make a result look better. A new parameter set is a new row in `trial_registry`, registered **before** it is backtested.
+3. **Parameters are frozen.** Strategy params, gate thresholds, λ, η and risk limits come from `config.yaml`. A worker never edits them to make a result look better. A new parameter set is a new row in `trial_registry`, registered **before** it is backtested. Trial identity includes the strategy code hash, feature version and engine version (ADR-003 §3), so a code change is a new trial.
 4. **Count every trial.** Anything backtested is registered. Deflated Sharpe uses the total trial count.
 5. **Deterministic.** Fixed random seeds; bootstrap seeds in config; same inputs give the same outputs.
 6. **Tests.** pytest; unit tests use fixtures and never hit the network; engine rules (T+2/T+3, limits, lots, fees) each have hand-computed test cases.
@@ -351,7 +353,20 @@ News-based and ML strategies are excluded from the Phase 1 core. Each strategy h
 
 ### M1.1 — Data
 
-**P1-T03 — Source adapter and price ingestion**
+**P1-T36 — DataSource protocol, market store and synthetic market** *(added by ADR-006)* · card: [P1-T36](../cards/P1-T36-datasource-synthetic.md)
+- Depends on: P1-T02
+- Goal: the `DataSource` protocol of P1-T03 plus `SyntheticSource`: a deterministic, seeded market for the default universe (daily OHLCV and volume, HOSE price limits and tick sizes, lots, suspensions, corporate-action events, regime changes), written to the same tables real data will use.
+- Acceptance: same seed → byte-identical output; every generated price respects the reference ±limit and the tick grid; corporate-action events are listed with their dates; data is labelled synthetic in tables and reports; no network access.
+
+**P1-T37 — YahooSource adapter** *(added by ADR-007)* · card: [P1-T37](../cards/P1-T37-yahoo-source.md)
+- Depends on: P1-T36
+- Goal: optional `[yahoo]` adapter for daily prices of the universe, labelled interim and `split_adjusted`; filler rows and partial bars dropped; terms notice; no Yahoo access from tests or CI.
+
+**P1-T38 — Data-quality checks v0, gap register, `data status`** *(added by ADR-007)* · card: [P1-T38](../cards/P1-T38-quality-gaps.md)
+- Depends on: P1-T37
+- Goal: quality checks after each ingest (severity by `price_basis`), `dq_results`, gap register loader, `vnstratlab data status` / `data gaps`.
+
+**P1-T03 — Source adapter and price ingestion** · **replaced by P1-T36 + P1-T37 (ADR-007)**
 - Depends on: P1-T02
 - Goal: `DataSource` protocol with a `VnstockSource` implementation; ingest daily OHLCV for the universe into `prices_daily`, raw responses saved to `data/raw/` as Parquet.
 - Acceptance: backfill from a configurable start date (default 2015-01-01) is idempotent (re-run creates no duplicates); rate limit respected (configurable, default 50 calls/min); network failures retried with backoff and logged; unit tests use recorded fixtures.
@@ -396,11 +411,12 @@ News-based and ML strategies are excluded from the Phase 1 core. Each strategy h
 - Depends on: P1-T06, P1-T07, P1-T08
 - Goal: `features_daily` with the groups in the design doc: trend and momentum (vs. MA20/MA50; returns 5/20/60/120/250 days; distance to 52-week high/low), relative strength vs. group median and rank, mean reversion (RSI-14, z-score vs. MA20), volatility (ATR-14, 20-day std), volume (vs. 20-day avg), valuation (P/B, E/P, P/B gap vs. ROE-justified P/B), asset quality (NPL, coverage, ROE), market context (VN30 vs. MA50, bank-group breadth).
 - Acceptance: `feature_version` stored; recomputing a past date gives identical values; a test truncates data at t and verifies features at t are unchanged (no lookahead).
+- Note (card [P1-T10](../cards/P1-T10-feature-store.md), GAP-11): v1 ships without the valuation (P/B, E/P, ROE-justified P/B gap) and asset-quality (NPL, coverage, ROE) groups, because P1-T07 and P1-T08 are not available; no empty columns are created and strategies S10-S13 stay blocked until P1-T07 adds them as a new `feature_version`. Market context uses the equal-weight universe index instead of VN30 (GAP-03).
 
 ### M1.3 — Engine
 
 **P1-T11 — Simulator core (SimExecutor)**
-- Depends on: P1-T02, P1-T06
+- Depends on: P1-T02, P1-T36 (was P1-T06; ADR-006), ADR-003 (accepted in part) · card: [P1-T11](../cards/P1-T11-simulator-core.md)
 - Goal: event loop that turns target weights into orders and fills.
 - Rules: decision at close of t, fill at open of t+1; no buy fill if open at ceiling, no sell fill if open at floor; sell allowed only from the configured settlement offset; round to lots (odd lots per config with odd-lot slippage); tick rounding for limit prices; fees, sales tax, slippage per Appendix A.
 - Outputs: per-period ideal and executable returns, positions, turnover.
@@ -605,7 +621,7 @@ News-based and ML strategies are excluded from the Phase 1 core. Each strategy h
 
 | Risk / question | Mitigation / owner action |
 | --- | --- |
-| vnstock source changes or breaks | Adapter interface (D6); raw data kept; DQ stops the loop |
+| vnstock source changes or breaks | **Happened 2026-11-10** (ADR-006): synthetic data first; adapter interface; raw data kept; DQ stops the loop |
 | No free foreign-flow data | S06 disabled (P1-T04) |
 | VN30 membership history incomplete | P1-T05 reports gaps; owner supplies announcements |
 | Laptop off at run time | Missed-run detection and backfill (P1-T30); user VPS option |

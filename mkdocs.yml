@@ -33,6 +33,8 @@ nav:
       - Getting started: getting-started.md
       - Configuration: configuration.md
       - Data sources: data-sources.md
+      - Data pipeline: data-pipeline.md
+      - Data gaps: data-gaps.md
       - Writing a strategy: writing-strategies.md
       - Benchmarks: benchmarks.md
   - Contributors:
@@ -42,15 +44,20 @@ nav:
       - End-to-end flow: end-to-end-flow.md
       - Architecture: architecture.md
       - Engine specification: engine.md
+      - Engine diagrams: diagrams/engine-architecture.html
       - Strategy catalogue: strategies.md
       - Implementation plan: plan/plan.md
       - Decision records:
           - Index: adr/README.md
           - ADR-001: adr/ADR-001-python-core-recommend-only.md
-          - ADR-003 (proposed): adr/ADR-003-engine-architecture.md
+          - ADR-003: adr/ADR-003-engine-architecture.md
           - ADR-004: adr/ADR-004-selection-method.md
           - ADR-005: adr/ADR-005-long-horizon-monthly.md
+          - ADR-006: adr/ADR-006-synthetic-first.md
+          - ADR-007: adr/ADR-007-yahoo-interim-source.md
   - Project:
       - Roadmap: roadmap.md
       - Maintainer setup: maintainers.md
       - Progress: reports/progress.md
+      - Data source review (vnstock): reports/data-source-vnstock.md
+      - Data source review (Yahoo): reports/data-source-yahoo.md

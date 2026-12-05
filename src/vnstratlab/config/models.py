@@ -140,6 +140,16 @@ class Risk(_Model):
     circuit_breaker_drawdown_pct: Pct
     rebalance_threshold_pct: Pct
     vol_target_annual: PositiveFloat | None
+    stop_cooldown_sessions: PositiveInt | None = None
+
+
+class Engine(_Model):
+    unfilled_buy: Literal["cancel", "carry"]
+    unfilled_sell: Literal["carry", "cancel"]
+    unsettled_sell: Literal["queue_until_sellable"]
+    max_carry_sessions: NonNegInt
+    rights_policy: Literal["ignore"]
+    ideal_capital_vnd: PositiveFloat
 
 
 class Gate1(_Model):
@@ -227,6 +237,28 @@ class Notify(_Model):
     telegram: Flag
 
 
+class SyntheticConfig(_Model):
+    seed: StrictInt
+    start: dt.date
+    corporate_actions_per_ticker_per_year: Annotated[float, Field(ge=0, le=12, strict=True)]
+    suspension_probability: Pct
+
+
+class YahooConfig(_Model):
+    symbol_suffix: Annotated[str, Field(pattern=r"^(\.[A-Z]{1,4})?$")]
+    max_requests_per_minute: PositiveInt
+    retries: NonNegInt
+    backoff_seconds: PositiveFloat
+    overlap_sessions: NonNegInt
+    final_after: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]  # Asia/Ho_Chi_Minh
+
+
+class DataConfig(_Model):
+    source: Name
+    synthetic: SyntheticConfig
+    yahoo: YahooConfig
+
+
 # ------------------------------------------------------------------ markets/<name>.yaml
 
 
@@ -296,6 +328,9 @@ class SessionsRule(_RuleMeta):
 
 
 class HoseRules(_Model):
+    cash_proceeds_offset: NonNegIntRule
+    cash_dividend_pay_lag_days: PositiveIntRule
+    stock_dividend_listing_lag_sessions: PositiveIntRule
     earliest_sell_session_offset: NonNegIntRule
     price_limit_pct: PctRule
     round_lot: PositiveIntRule
@@ -383,12 +418,14 @@ class AppConfig(_Model):
     books: Books
     costs: Costs
     risk: Risk
+    engine: Engine
     lab: Lab
     benchmarks: Benchmarks
     stress: Stress
     strategies: Annotated[Mapping[str, Any], AfterValidator(_deep_freeze), PlainSerializer(_thaw)]
     news: News
     notify: Notify
+    data: DataConfig
     market: Market
     universe: Universe
 

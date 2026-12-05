@@ -21,6 +21,10 @@
 
 ## 2. Pipeline
 
+Drawn version with layers, price bases and card status:
+[engine-architecture.html](diagrams/engine-architecture.html) (figures 1, 2 and 9). Data layer
+detail: [data-pipeline.md](data-pipeline.md).
+
 ```
  DataSource adapters ──► ingest ──► data-quality checks ──► market.duckdb
  (free API first)                     │ fail → stop + alert      │
@@ -55,7 +59,7 @@
 | `vnstratlab.paths` | App home and file locations (`APP_HOME`) | P1-T01 |
 | `vnstratlab.settings` | Env-only secrets | P1-T01 |
 | `vnstratlab.config` | Packaged YAML defaults, loader and validation | P1-T02 |
-| `vnstratlab.data` | `DataSource` protocol, adapters, ingestion, DQ checks, corporate actions, fundamentals, universe membership | P1-T03 |
+| `vnstratlab.data` | Separate data pipeline ([data-pipeline.md](data-pipeline.md)): `DataSource` protocol, adapters (synthetic, Yahoo), raw snapshots, market store, DQ checks, gap register, corporate actions, fundamentals, universe membership. Only this package talks to a source | P1-T36 |
 | `vnstratlab.features` | `features_daily` | P1-T10 |
 | `vnstratlab.engine` | Simulator, cost model, settlement/limit/lot/tick rules | P1-T11 |
 | `vnstratlab.risk` | Sizing, stops, circuit breaker | P1-T12 |
@@ -85,9 +89,11 @@ class Executor(Protocol):         # SimExecutor, PaperExecutor — nothing else
     def submit(self, orders: pd.DataFrame) -> pd.DataFrame: ...
     def fills(self, trade_date: str) -> pd.DataFrame: ...
 
-class DataSource(Protocol):       # P1-T03
-    name: str
-    def daily_prices(self, tickers: list[str], start: date, end: date) -> pd.DataFrame: ...
+class DataSource(Protocol):       # P1-T36, data-pipeline.md §3
+    info: SourceInfo              # name, price_basis, interim, terms_url, requires_extra
+    def symbols(self, universe: Sequence[str]) -> dict[str, str]: ...
+    def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> pd.DataFrame: ...
+    def fetch_corporate_actions(self, tickers: Sequence[str], start: date, end: date) -> pd.DataFrame: ...
 ```
 
 ## 5. Storage

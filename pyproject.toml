@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vnstratlab"
-version = "0.0.1"
+version = "0.1.0"
 description = "Strategy lab for Vietnamese stocks: honest backtests, statistically gated strategy selection, and portfolio recommendations. Recommend-only: it never places orders."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,6 +31,12 @@ dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "pyyaml>=6.0",
+    "duckdb>=1.1",
+    "pandas>=2.2",
+    "pyarrow>=16",
+    "scipy>=1.11",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -41,12 +47,14 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
     "types-PyYAML",
+    "pandas-stubs",
+    "httpx>=0.27",  # fastapi TestClient
     # tools/encrypt_po.py (Pages build): AES-GCM for the PO dashboard data
     "cryptography>=42",
 ]
 docs = ["mkdocs-material>=9.5"]
-# Data-source extras are added in P1-T03 after the source's licence is reviewed
-# (see docs/data-sources.md). Example: vnstock = ["vnstock>=X.Y"].
+# Interim price source (ADR-007). User's own responsibility: see Yahoo's terms.
+yahoo = ["yfinance>=1.8,<2"]
 
 [project.scripts]
 vnstratlab = "vnstratlab.cli:app"
@@ -69,7 +77,7 @@ include = ["src/vnstratlab", "tests", "README.md", "LICENSE", "DISCLAIMER.md", "
 line-length = 100
 target-version = "py311"
 src = ["src", "tests", "benchmarks"]
-extend-exclude = ["*.md"]
+extend-exclude = ["*.md", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT"]
@@ -84,6 +92,14 @@ python_version = "3.11"
 strict = true
 files = ["src/vnstratlab"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["yfinance", "yfinance.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"

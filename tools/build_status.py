@@ -1,5 +1,9 @@
 """Build public status data for the project websites (stdlib only).
 
+PyYAML is optional: it is imported lazily to read the data gap register
+(src/vnstratlab/data/gaps.yaml, ADR-007); without it the PO data says the register is
+unavailable. The Pages workflow installs `.[dev]` (which includes PyYAML) before this script.
+
 Outputs
 - <out>/po/data.enc.json : project-management data for the PO dashboard (branch `po`),
                            encrypted with the PO login (tools/encrypt_po.py); never plaintext
@@ -12,7 +16,8 @@ pull requests, workflow runs). No e-mail addresses or secrets are written.
 
 Usage:
   python tools/build_status.py --repo . --out _site \
-      [--coverage coverage.json] [--junit junit.xml] [--bench bench/data.js]
+      [--coverage coverage.json] [--junit junit.xml] [--bench bench/data.js] \
+      [--demo-home <APP_HOME holding a synthetic demo run>]
 GITHUB_TOKEN / GITHUB_REPOSITORY are used for the API when present; without them the API
 sections are empty and marked unavailable.
 """
@@ -20,6 +25,7 @@ sections are empty and marked unavailable.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import os
@@ -34,6 +40,29 @@ from typing import Any
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 CARD_STATUSES = ("todo", "in-progress", "in-review", "changes-requested", "blocked", "done")
+# A plan card replaced by other cards: kept out of the board and the totals, listed apart.
+SUPERSEDED = "superseded"
+
+
+def normalise_status(value: str) -> str:
+    """Card status from front matter: "In review" / "in_review" -> "in-review"; unknown -> todo."""
+    status = re.sub(r"[\s_]+", "-", value.strip().lower())
+    return status if status in (*CARD_STATUSES, SUPERSEDED) else "todo"
+
+
+def card_number(card_id: str) -> tuple[str, int] | None:
+    """("P1", 14) for "P1-T14"; None for suffixed ids such as "P1-T06b"."""
+    m = re.fullmatch(r"(P\d)-T(\d+)", card_id)
+    return (m.group(1), int(m.group(2))) if m else None
+
+
+def covered_by_range(range_id: str, ids: set[str]) -> bool:
+    """True when a plan range row such as "P1-T14…P1-T19" has a card file for any member."""
+    first, sep, last = range_id.partition("…")
+    lo, hi = card_number(first), card_number(last) if sep else None
+    if lo is None or hi is None or lo[0] != hi[0]:
+        return False
+    return any(f"{lo[0]}-T{n:02d}" in ids for n in range(lo[1], hi[1] + 1))
 
 
 def now_iso() -> str:
@@ -112,6 +141,7 @@ def parse_plan(text: str) -> list[dict[str, Any]]:
                     "phase": phase,
                     "status": "todo",
                     "branch": None,
+                    "due": "",
                     "source": "plan",
                 }
             )
@@ -135,10 +165,23 @@ def parse_roadmap_cards(text: str) -> list[dict[str, Any]]:
                     "release": m.group(3),
                     "status": "todo",
                     "branch": None,
+                    "due": "",
                     "source": "roadmap",
                 }
             )
     return cards
+
+
+def parse_due(value: str) -> str:
+    """A card's planned due date as YYYY-MM-DD, or "" when absent or not a valid date."""
+    value = value.strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return ""
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return ""
+    return value
 
 
 def card_files(repo: Path) -> dict[str, dict[str, Any]]:
@@ -151,14 +194,14 @@ def card_files(repo: Path) -> dict[str, dict[str, Any]]:
     def add(text: str, origin: str) -> None:
         meta, _ = parse_front_matter(text)
         if meta.get("id"):
-            status = meta.get("status", "todo")
             found[meta["id"]] = {
                 "id": meta["id"],
                 "title": meta.get("title", ""),
                 "milestone": meta.get("milestone", ""),
                 "release": meta.get("release", ""),
-                "status": status if status in CARD_STATUSES else "todo",
+                "status": normalise_status(meta.get("status", "todo")),
                 "branch": meta.get("branch") or None,
+                "due": parse_due(meta.get("due", "")),
                 "source": origin,
             }
 
@@ -175,6 +218,90 @@ def card_files(repo: Path) -> dict[str, dict[str, Any]]:
             if name.endswith(".md"):
                 add(git(repo, "show", f"{ref}:{name}"), branch)
     return found
+
+
+# ------------------------------------------------------------------ data gap register
+
+
+GAPS_PATH = "src/vnstratlab/data/gaps.yaml"
+GAP_TEXT_FIELDS = (
+    "id",
+    "title",
+    "title_vi",
+    "status",
+    "severity",
+    "missing",
+    "workaround",
+    "close_by",
+    "since",
+)
+GAP_STATUSES = ("open", "mitigated", "closed")
+GAP_SEVERITIES = ("high", "medium", "low")
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _version(value: Any) -> int | str:
+    """Register version as int or text (a YAML date such as 2026-11-18 is not JSON)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else _text(value)
+
+
+def parse_gaps(text: str, origin: str) -> dict[str, Any]:
+    """The gap register as PO data; `{"available": False, ...}` if it cannot be read."""
+    try:
+        import yaml  # optional: this script is otherwise stdlib only
+    except ImportError:
+        return {"available": False, "reason": "PyYAML not installed"}
+    try:
+        register = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return {"available": False, "reason": "gaps.yaml could not be parsed"}
+    if not isinstance(register, dict) or not isinstance(register.get("gaps"), list):
+        return {"available": False, "reason": "gaps.yaml has no gap list"}
+
+    items: list[dict[str, Any]] = []
+    for gap in register["gaps"]:
+        if not isinstance(gap, dict):
+            continue
+        item: dict[str, Any] = {key: _text(gap.get(key)) for key in GAP_TEXT_FIELDS}
+        affects = gap.get("affects") or []
+        item["affects"] = [_text(a) for a in (affects if isinstance(affects, list) else [affects])]
+        items.append(item)
+    counts = {s: sum(1 for g in items if g["status"] == s) for s in GAP_STATUSES}
+    # severity counts cover only gaps not yet closed (open or mitigated)
+    counts |= {
+        s: sum(1 for g in items if g["severity"] == s and g["status"] != "closed")
+        for s in GAP_SEVERITIES
+    }
+    return {
+        "available": True,
+        "origin": origin,
+        "source": _text(register.get("source")),
+        "version": _version(register.get("version")),
+        "items": items,
+        "counts": counts,
+    }
+
+
+def gap_register(repo: Path) -> dict[str, Any]:
+    """Read gaps.yaml from the checkout (develop); a missing file is reported as unavailable."""
+    path = repo / GAPS_PATH
+    if not path.exists():
+        return {"available": False, "reason": "gaps.yaml not found"}
+    return parse_gaps(path.read_text(encoding="utf-8"), "checkout")
+
+
+def safe_gap_register(repo: Path) -> dict[str, Any]:
+    """The gap register, guaranteed JSON-serialisable; never fails the Pages build."""
+    try:
+        gaps = gap_register(repo)
+        json.dumps(gaps)
+    except (TypeError, ValueError, OSError) as exc:
+        print(f"::warning::gap register not published ({type(exc).__name__}).")
+        return {"available": False, "reason": "gap register could not be serialised"}
+    return gaps
 
 
 # ------------------------------------------------------------------ progress, ADRs
@@ -353,11 +480,133 @@ def github_data() -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ demo run (PO data only)
+
+DEMO_LOG_LINES = 40
+DEMO_MAX_POINTS = 260
+DEMO_TOP_TRIALS = 3
+RUN_DIR_RE = re.compile(r"^\d{8}T\d{6}-demo-[0-9a-f]{4}$")
+
+
+def downsample(values: list[Any], limit: int = DEMO_MAX_POINTS) -> list[Any]:
+    """At most `limit` items, evenly spread, always keeping the first and the last."""
+    if len(values) <= limit:
+        return values
+    idx = sorted({round(i * (len(values) - 1) / (limit - 1)) for i in range(limit)})
+    return [values[i] for i in idx]
+
+
+def _is_benchmark(row: dict[str, str]) -> bool:
+    return row.get("trial_id", "").startswith("benchmark_") or "(benchmark" in row.get("trial", "")
+
+
+def _float(value: str) -> float | None:
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if number == number else None  # NaN -> None
+
+
+def _read_equity(path: Path) -> dict[str, list[Any]]:
+    dates: list[str] = []
+    equity: list[float | None] = []
+    with path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            dates.append(row["date"][:10])
+            equity.append(_float(row["equity"]))
+    return {"dates": downsample(dates), "equity": downsample(equity)}
+
+
+def build_demo(home: Path | None) -> dict[str, Any]:
+    """The newest synthetic demo run under `<home>/logs/runs` as PO data.
+
+    `{"available": False, "reason": ...}` when it cannot be read. Everything here is synthetic
+    (the `demo` pipeline); it goes only into the encrypted PO payload.
+    """
+    try:
+        return _build_demo(home)
+    except (OSError, ValueError, KeyError, TypeError, csv.Error) as exc:
+        print(f"::warning::demo data not published ({type(exc).__name__}).")
+        return {"available": False, "reason": f"demo data could not be read ({type(exc).__name__})"}
+
+
+def _build_demo(home: Path | None) -> dict[str, Any]:
+    if home is None:
+        return {"available": False, "reason": "no demo run in this build"}
+    root = home / "logs" / "runs"
+    names = (
+        sorted(p.name for p in root.iterdir() if RUN_DIR_RE.match(p.name)) if root.is_dir() else []
+    )
+    if not names:
+        return {"available": False, "reason": "no demo run found"}
+    run_dir = root / names[-1]
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    tasks, edges = [], []
+    logs: dict[str, list[str]] = {}
+    for t in run["tasks"]:
+        tasks.append(
+            {
+                "id": t["id"],
+                "label_vi": t["label_vi"],
+                "status": t["status"],
+                "duration_s": t.get("duration_s"),
+                "summary": t.get("summary") or {},
+            }
+        )
+        edges += [{"from": u, "to": t["id"]} for u in t.get("upstream", [])]
+        log = run_dir / f"{t['id']}.log"
+        lines = (
+            log.read_text(encoding="utf-8", errors="replace").splitlines() if log.exists() else []
+        )
+        logs[t["id"]] = [ln.replace(str(home), "<home>") for ln in lines[-DEMO_LOG_LINES:]]
+
+    results: dict[str, Any] = {"columns": [], "rows": []}
+    equity: dict[str, Any] = {}
+    summary = run_dir / "demo" / "summary.csv"
+    if summary.is_file():
+        with summary.open(encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            raw = list(reader)
+            columns = list(reader.fieldnames or [])
+        text_cols = ("trial_id", "trial", "horizon")
+        rows = [{k: (v if k in text_cols else _float(v)) for k, v in r.items()} for r in raw]
+        results = {"columns": columns, "rows": rows}
+        bench = [r for r in raw if _is_benchmark(r)][:1]
+        ranked = sorted(
+            (r for r in raw if not _is_benchmark(r) and _float(r.get("Sharpe", "")) is not None),
+            key=lambda r: float(r["Sharpe"]),
+            reverse=True,
+        )
+        for r in bench + ranked[:DEMO_TOP_TRIALS]:
+            path = run_dir / "demo" / "equity" / f"{r['trial_id']}.csv"
+            if path.is_file():
+                equity[r["trial_id"]] = _read_equity(path)
+    return {
+        "available": True,
+        "synthetic": True,
+        "run_id": run["run_id"],
+        "generated_at": run.get("ended_at") or run.get("created_at"),
+        "status": run["status"],
+        "duration_s": run.get("duration_s"),
+        "tasks": tasks,
+        "edges": edges,
+        "logs": logs,
+        "results": results,
+        "equity": equity,
+    }
+
+
 # ------------------------------------------------------------------ assemble
 
 
 def build(
-    repo: Path, out: Path, coverage: Path | None, junit: Path | None, bench: Path | None
+    repo: Path,
+    out: Path,
+    coverage: Path | None,
+    junit: Path | None,
+    bench: Path | None,
+    demo_home: Path | None = None,
 ) -> None:
     plan_text = (repo / "docs" / "plan" / "plan.md").read_text(encoding="utf-8")
     cards = parse_plan(plan_text)
@@ -370,6 +619,8 @@ def build(
             if c["id"] not in known
         ]
     overrides = card_files(repo)
+    member_ids = set(overrides)
+    cards = [c for c in cards if "…" not in c["id"] or not covered_by_range(c["id"], member_ids)]
     by_id = {c["id"]: c for c in cards}
     for cid, card in overrides.items():
         if cid in by_id:
@@ -385,6 +636,9 @@ def build(
     for row in progress:  # anything merged per the progress log is done
         if row["card"] in by_id:
             by_id[row["card"]]["status"] = "done"
+
+    superseded = [c for c in cards if c["status"] == SUPERSEDED]
+    cards = [c for c in cards if c["status"] != SUPERSEDED]
 
     adrs = parse_adrs(repo / "docs" / "adr")
     gh = github_data()
@@ -411,12 +665,15 @@ def build(
         "repository": os.environ.get("GITHUB_REPOSITORY", "lephucchi/vnstratlab"),
         "counts": counts,
         "cards": cards,
+        "superseded": [{"id": c["id"], "title": c["title"]} for c in superseded],
         "progress": progress,
         "adrs": adrs,
         "waiting_for_owner": waiting,
         "verify_items": count_verify(repo),
+        "gaps": safe_gap_register(repo),
         "quality": {"tests": tests, "coverage": cov, "benchmarks": benches},
         "github": gh,
+        "demo": build_demo(demo_home),  # synthetic; PO data only, never in status.json
     }
     status = {
         "generated_at": generated,
@@ -464,8 +721,9 @@ def main() -> None:
     p.add_argument("--coverage", type=Path)
     p.add_argument("--junit", type=Path)
     p.add_argument("--bench", type=Path)
+    p.add_argument("--demo-home", type=Path, help="APP_HOME that holds a synthetic demo run")
     a = p.parse_args()
-    build(a.repo.resolve(), a.out, a.coverage, a.junit, a.bench)
+    build(a.repo.resolve(), a.out, a.coverage, a.junit, a.bench, a.demo_home)
 
 
 if __name__ == "__main__":

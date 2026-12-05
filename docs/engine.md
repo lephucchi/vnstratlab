@@ -2,18 +2,25 @@
 
 > **Status: design.** Nothing in this page runs yet. It specifies what cards P1-T10 (features),
 > P1-T11 (simulator), P1-T12 (risk), P1-T13 (strategy registry), P1-T20–T23 (lab) must build.
-> Proposed changes to fixed decisions are in [ADR-003](adr/ADR-003-engine-architecture.md).
+> Engine refinements are in [ADR-003](adr/ADR-003-engine-architecture.md) (accepted in part).
 > Strategy rules are in [strategies.md](strategies.md).
 >
-> **Config keys and table columns not yet in `defaults.yaml`, `hose.yaml` or plan §5.5 are
-> proposals of ADR-003** (e.g. `engine.*`, `cash_proceeds_offset`, `rights_policy`,
-> `cash_dividend_pay_lag_days`, `risk.stop_cooldown_sessions`, `corporate_actions.pay_date`
-> and `listing_date`). They become real only when ADR-003 is accepted and the owning card adds them.
+> **Config keys and table columns not yet in `defaults.yaml`, `hose.yaml` or plan §5.5** (e.g.
+> `engine.*`, `cash_proceeds_offset`, `rights_policy`, `cash_dividend_pay_lag_days`,
+> `risk.stop_cooldown_sessions`, `corporate_actions.pay_date` and `listing_date`) come from
+> ADR-003, **accepted in part on 2026-11-18**. They become real when the owning card adds them
+> (P1-T11 for the engine keys); proposals 2 (fast path) and 5 (effective trials) are deferred.
 
 The engine turns **target weights** produced by strategies into **simulated orders, fills,
 positions and returns** under HOSE rules. The same engine serves backtests, the lab, paper
 books, meta-backtests and stress tests (plan D11). Only the `Executor` and a few mode flags
 differ.
+
+**Diagrams.** All figures for this page (layers, data to orders, two clocks, session loop,
+order lifecycle, one portfolio, lab selection, modes, build order) are in one HTML page:
+[engine-architecture.html](diagrams/engine-architecture.html).
+
+<iframe src="../diagrams/engine-architecture.html" title="Engine architecture diagrams" loading="lazy" style="width:100%;height:880px;border:1px solid #d9d9d9;border-radius:12px;"></iframe>
 
 ---
 
@@ -33,8 +40,9 @@ differ.
 
 **Dependency rule:** the domain core imports nothing from infrastructure or interfaces. It
 receives plain arrays / DataFrames and returns plain results. This keeps the engine fast,
-deterministic and testable without databases (enforced by an import-linter contract in CI,
-ADR-003 §1).
+deterministic and testable without databases. The data boundary is enforced today by
+`tests/test_data_boundary.py` (P1-T36); a full import-linter contract in CI is proposed in
+ADR-003 §1.
 
 ## 2. Inputs
 
@@ -60,6 +68,29 @@ Corporate actions are applied to the simulated portfolio on the ex-date:
 | Stock dividend / bonus shares | `shares += floor(shares × ratio)`; new shares sellable from the listing date (fallback config lag) | [VERIFY] lag |
 | Rights issue | Not exercised by default (`rights_policy: ignore`); the position's value drop is real and recorded | Policy |
 
+### Phase 1 data constraints (ADR-007)
+
+The interim Yahoo source has **no raw series** (GAP-01) and **no exchange limits** (GAP-02).
+Until a raw source closes those gaps, the engine runs on Yahoo rows as follows:
+
+Let `F(t) = Π (1 + ratio_e)` over the stored stock events `e` of the ticker with `ex_date > t`
+(ratio = bonus fraction, P1-T37 convention). P1-T06 builds the execution series from it; P1-T11
+only consumes it (`price_basis = exec_reconstructed`) and refuses `split_adjusted` input.
+
+| Topic | Yahoo rows (`price_basis = split_adjusted`) | Phase 1 handling |
+|---|---|---|
+| Execution prices | Split-adjusted; prices before a stock dividend / bonus issue are divided by `1 + ratio` | **P1-T06 reconstructs** `exec(t) = adjusted(t) × F(t)` for open/high/low/close, rounded to the **nearest** tick and clipped to [floor, ceiling] (as the synthetic generator does); volume is divided by `F(t)` (if Yahoo scales volume, open question in the Yahoo review). Lot cost and cash per lot are then close to raw |
+| `ref_price`, `ceiling`, `floor` | Derived at ingest from the previous split-adjusted close (`derived_limits = true`) | P1-T06 recomputes them in day t's share basis: `ref(t) = round_down_to_tick(adj_close(t−1) × F(t))`, which equals the previous raw close on normal days and the theoretical ex-price `prev / (1 + ratio)` on a stock ex-date (same convention as the synthetic `ex_price`). On a **cash** ex-date Yahoo's close is not cash-adjusted, so `ref` stays at the previous close instead of `prev − dividend`; this residual stays under GAP-02. Ceiling/floor follow from the HOSE rules. Logging `derived_limits` in `order_events` is a follow-up proposal, not part of P1-T11 |
+| Stock dividend / bonus shares | Yahoo rescales all earlier history; P1-T37 refetches the ticker's full history when it sees a new event (GAP-08), so the store stays in one scale | Applied to **holdings as for raw rows** (`shares += floor(shares × ratio)`). The loop applies every not-yet-applied action with `ex_date ≤ t` (idempotent, tracked per book), so an event that Yahoo publishes a few days after its ex-date is still applied once to a paper book |
+| Cash dividend | Not in `Close` (P1-T37 reads Yahoo with `auto_adjust=False`) | Booked to cash as for raw rows, with the amount `amount × F(ex_date)`: Yahoo's dividend amounts are split-adjusted (verified, data-source-yahoo.md §5; `DIVIDENDS_SPLIT_ADJUSTED = True`, `split_adjusted` sources only) |
+| `prices_adjusted` (P1-T06, built) | — | For signals: split factors are **never re-applied** to `split_adjusted` rows (already split-continuous); cash-dividend adjustment still applies (ADR-007 §5) |
+| Preconditions | Reconstruction is only as good as the stored stock events (GAP-06); P1-T37 drops reverse splits (factor ≤ 1) | P1-T06 adds a scale-discontinuity check: on each stock ex-date the stored open is compared with the previous good close in the same basis (`close[p] × F[j]`; the stored ratio cancels), with the tolerance stated by P1-T06. A ticker that fails is flagged and excluded from execution until fixed, and every exclusion is counted in run outputs (survivorship). Reverse splits that P1-T37 drops cannot be detected this way (GAP-06). P1-T06b classifies a failing event first: up to 2 out-of-scale sessions followed by a return are omitted as `scale_outlier_row` (ticker kept); a persistent step by the stored ratio marks the event suspect (`scale_step_before`: rows through the ex-date excluded, the event is never applied to holdings); only the rest excludes the ticker. Rows up to and including the last out-of-band session that is followed by 60 in-band sessions are excluded as `non_hose_history` (GAP-04), provided that session belongs to a cluster (at least 10 out-of-band sessions in the trailing 250; P1-T06d, owner-approved 2026-11-21; an up-and-back spike counts once, and only a clustered session interrupts the in-band run); isolated out-of-band sessions never cut history. Rows that repeat the previous session's open, high, low, close and volume (volume > 0) are omitted as `duplicate_session` (GAP-07). A persistent step also covers an ex-date open between the old and the stepped level (not past it by more than the tolerance; P1-T06e). P1-T06 stores them in `prices_exec` (key ticker, date, source), exclusions in `exec_exclusions`. The check is a single-scale / discontinuity check (`scale_discontinuity`): the stored ratios cancel, so it reduces to `|open / previous close − 1| ≤ price limit + 1 %` (8 %) at the first good session after each stock ex-date; it detects a store not in one scale, not a wrong ratio the source applied consistently. **Use of the two series:** `prices_adjusted` is for scale-invariant signals only (returns, ratios, normalised indicators); level and liquidity features use `prices_exec` (point-in-time, raw-like); features are recomputed when `adj_version` changes and never mixed across versions |
+| Synthetic rows (`price_basis = synthetic`) | Raw-like, on the tick grid, with exact limits | Engine rule tests (§14) run on synthetic data, where every rule is exact |
+
+Hand-computed engine tests therefore always use the synthetic market; real-data runs are for
+research and are never evidence for the rule tests.
+
+
 ## 3. Two clocks
 
 The engine runs on **every trading session** (daily clock). Strategies are called only on
@@ -76,7 +107,7 @@ For each session `t` (all orders are generated at a close and filled at the **ne
 
 ```
 1. PRE-OPEN (t)
-   a. apply corporate actions with ex_date == t
+   a. apply every not-yet-applied corporate action with ex_date <= t (idempotent per book)
    b. release settled shares  (bought at t - offset → sellable at t)
    c. release cash            (dividends paid, sale proceeds after cash_proceeds_offset)
 
@@ -149,6 +180,65 @@ reports show how often each rule bound.
 - **Stop and rebalance on the same day:** the stop wins. The stopped ticker enters a cooldown
   (`risk.stop_cooldown_sessions`, default = one decision period) during which the risk layer
   will not re-buy it.
+- **Implementation (P1-T12).** The entry is kept per fill (lot): price = fill price (slippage
+  included), ATR = ATR14 at the close before the fill (Wilder, `vnstratlab.risk.atr`). The
+  position entry is the share-weighted average over lots; a sale shrinks all lots pro rata
+  (average price and ATR stay), so a later add averages against the shares really held. A
+  position without a defined ATR (fewer than 14 sessions of history) has no stop. A stop turns
+  the pending (or a new) sell for that ticker into a full exit that survives later decisions
+  until filled, and cancels that ticker's pending buys ("stop triggered"); if the exit is
+  cancelled by the unfilled-sell policy the stop fires again at the next close.
+- **Stock / bonus ex-dates.** On the ex-date lots bought before it are rescaled to the
+  post-event basis (shares x (1 + ratio), price and ATR / (1 + ratio)); a late-applied action
+  leaves lots bought on or after the ex-date untouched. In the ATR series the previous close and
+  the accumulated ATR are divided by (1 + ratio) on the ex-date row (`atr()` stays pure and takes
+  the factors as `ex_factor`), so the mechanical drop is not counted as volatility. Actions added
+  later through `add_actions` update the factors and recompute that ticker's ATR series; the
+  latest ATR read and the ATR of lots bought on or after the ex-date are rebased when the action
+  is applied (a read from before the ex-date, including the one a fill at the ex-date open uses,
+  is divided by 1 + ratio; later reads are re-taken from the recomputed series), so from the apply session on the ATR state equals a run that knew the action up
+  front. Reads and stops of earlier sessions are not rewritten (no lookahead): a run that learns
+  an action after its ex-date still carries what happened in between.
+- **Lots and the ledger.** A sale shrinks lots to the ledger's remaining shares, so lot totals
+  never drift after floored bonuses or late credits. Shares added without a lot (a late bonus on
+  shares sold since the ex-date) get a lot with entry price = the
+  ticker's last close before the apply session (execution basis) and ATR = the current ATR (the
+  lot remembers that session as its ATR read, so later late actions re-read the same session).
+- **Cooldown** (owner-confirmed 2026-11-19, "follow best practice"). `stop_cooldown_sessions`
+  is `null` in `defaults.yaml`, meaning "one decision period of the book's horizon"; the caller resolves it to sessions (`run_simulation(...,
+  cooldown_sessions=n)`, `n >= 1`) and the run fails if neither is given. The cooldown starts
+  at the session the stop exit completes (its last fill, which can be later than the trigger
+  because of settlement or floor blocks): decisions at that session and the following `n - 1`
+  are blocked. While the exit is pending the ticker is also blocked. Buy orders of a ticker in
+  cooldown are refused at resolution ("stop cooldown"). The layer keeps an existing holding at
+  its current weight, never increases it.
+- **Circuit breaker** (owner decision 2026-11-26, replaces the stateless rule; `ENGINE_VERSION`
+  `engine-v2`). The old rule never turned off once the book was in cash (equity is flat), which
+  is why the re-arm runs on a shadow book. `dd` = `circuit_breaker_drawdown_pct`.
+  1. **Trigger.** At a close, if the breaker is off and `equity <= peak x (1 - dd)` (`peak` =
+     running maximum of closing equity, starting at the initial capital) the breaker turns **on**
+     and `trigger_peak = peak`.
+  2. **Shadow equity while on.** From the trigger close, `shadow` is a frictionless, fractional
+     paper book. It starts at the actual equity at the trigger close, holding the shares the
+     book holds then. On every decision day it moves, at that close and without costs, lots or
+     settlement, to the **pre-breaker target weights**: what the risk layer returns for the same
+     inputs with the breaker ignored (cooldown, sizing, caps and vol scaling still apply; a
+     stop-triggered exit does not take the shadow out). It is marked at each close with the
+     engine's own marks (execution-basis closes, last close for a suspended ticker). Stock
+     actions scale its shares and cash dividends credit its cash at the ex-date, as the
+     engine's equity counts a receivable. It measures whether the strategy recovered, not the
+     book.
+  3. **Re-arm** (owner decision 2026-11-26: re-arm at full shadow recovery and >= one decision
+     period; hysteresis). At a close, if on, `shadow >= trigger_peak` (full recovery to the peak
+     at the trigger, not `trigger_peak x (1 - dd)`) **and** at least one decision period has
+     passed since the trigger close (sessions elapsed >= the resolved stop cooldown, i.e.
+     `risk.stop_cooldown_sessions` if set, else the caller's `cooldown_sessions`: 5 short, 21
+     medium and long in the demo and walk-forward), the breaker turns **off** and `peak` is
+     **reset to the current actual equity** (otherwise the cash book, still below the old
+     threshold, would re-trigger at once). The `circuit_breaker_off` event detail carries
+     shadow, trigger peak, equity and the new peak.
+  4. **While on**, no weight may exceed its held weight (sells and exits pass) and pending buys
+     are cancelled.
 - Time exits (short horizon): positions are re-decided every decision day; no extra rule.
 
 ## 8. Cash ledger
@@ -190,14 +280,16 @@ One engine, three switches:
 | `capital_vnd` | very large | book capital (default 11,000,000) |
 | `costs` | on | on |
 | `limits_and_settlement` | on | on |
+| proceeds offset | 0 | `cash_proceeds_offset` (3, [VERIFY]) |
 
-Property test (must hold for random synthetic data): with `lots=off` and capital → ∞,
-executable returns equal ideal returns to 1e-10.
+Property test (must hold for random synthetic data): with `lots=off`, capital = `ideal_capital_vnd`
+and weights low enough that cash never binds, executable returns equal ideal returns to 1e-10
+(the proceeds offset differs, so equality is undefined when cash binds).
 
 **Speed.** The lab's heavy loop (all trials × all periods × bootstrap) needs ideal returns
 only. Paper books, meta-backtests and stress tests run executable mode. A vectorised fast path
-for ideal mode is allowed only if a CI property test proves it equals the event loop
-(ADR-003 §2).
+for ideal mode is **deferred** (ADR-003 §2): it may be added only after benchmarks show a need
+and the owner accepts it, behind a CI property test proving it equals the event loop.
 
 ## 11. Outputs per run
 
@@ -208,6 +300,7 @@ for ideal mode is allowed only if a CI property test proves it equals the event 
 | `trades` | per fill: qty, price, fee, tax, slippage, lot type | Cost analysis |
 | `order_events` | per blocked/carried/cancelled order + reason | Realism analysis |
 | `equity` | per session: cash buckets, positions value | Books, circuit breaker |
+| `risk_events` (only with a risk layer) | per `stop_triggered` (ticker) and `circuit_breaker_on` / `circuit_breaker_off` | Realism analysis, alerts (P1-T29) |
 | `run_manifest` | per run | Reproducibility (§13) |
 
 ## 12. Walk-forward and the lab
@@ -233,6 +326,8 @@ for ideal mode is allowed only if a CI property test proves it equals the event 
 `trial_id = hash(strategy_id, params, strategy_code_hash, feature_version, engine_version)`.
 A code change with unchanged params is a **new trial** (ADR-003 §3); otherwise edits would
 silently reuse an old trial and escape the DSR count.
+
+Implementation (P1-T13): `vnstratlab.strategies.registry.compute_trial_id` and `vnstratlab.lab.trials.TrialRegistry`. `strategy_code_hash` is the SHA-256 of the strategy's source module (line endings normalised); `params` is canonical JSON (sorted keys, no whitespace); `engine_version` is `vnstratlab.engine.ENGINE_VERSION` (bump on any change that alters fills, costs or ledger results). The **horizon is part of the identity** (a horizon is a different rebalance period and return series, so a strategy on two horizons is two trials for the DSR count). The id is the first 16 hex characters of the SHA-256 over these parts. `TrialRegistry` is append-only and `ensure_trial` raises `UnregisteredTrialError` for a trial that was not registered first (`vnstratlab lab register`, `vnstratlab lab trials`).
 
 ### In-sample by design
 
@@ -261,7 +356,7 @@ replays a fixture run and compares hashes.
 | Lots | 52,700 VND × 3 lots unaffordable; odd-lot remainder; odd lots off |
 | Ticks | each tick band boundary, both rounding directions |
 | Costs | fee both sides; tax on loss; odd-lot slippage |
-| Corporate actions | 10% stock dividend (shares, no artificial gap in signals); cash dividend receivable → available |
+| Corporate actions | 10% stock dividend (shares, no artificial gap in signals); cash dividend receivable → available; (P1-T06 test, not engine) on `split_adjusted` rows the reconstructed execution price equals the raw price (synthetic round trip: raw → Yahoo-style scaling → reconstruction); (engine) a book holding across a 10% stock dividend keeps its equity within one tick (1,000 sh × 50,000 = 50,000,000 before; 1,100 sh × 45,450 = 49,995,000 after, the ex-price rounded down to the tick) with no −ratio step in signals; an action published after its ex-date is applied once |
 | Modes | executable == ideal with lots off and infinite capital (property test) |
 | Lookahead | strategy that peeks at `t+1` is impossible (features truncated) and detected |
 | Determinism | same manifest → identical outputs |

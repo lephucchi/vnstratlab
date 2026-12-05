@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>vnstratlab Console</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/console.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="nav-toggle" class="icon-btn" aria-label="Mở menu" aria-expanded="false">&#9776;</button>
+    <strong class="brand">vnstratlab <span class="muted">Console</span></strong>
+    <span class="tag-safe">Chỉ khuyến nghị — không đặt lệnh</span>
+  </header>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Điều hướng">
+      <a href="#/huong-dan" data-route="huong-dan">Hướng dẫn</a>
+      <a href="#/runs" data-route="runs">Runs</a>
+      <a href="#/du-lieu" data-route="du-lieu">Dữ liệu</a>
+      <a href="#/ket-qua" data-route="ket-qua" id="nav-results">Kết quả gần nhất</a>
+    </nav>
+    <main id="view" tabindex="-1"></main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
