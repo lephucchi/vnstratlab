@@ -1,5 +1,52 @@
 # Release v0.1.0 readiness
 
+## G3 recheck — 2026-12-05
+
+- Release candidate: `v0.1.0rc1`, commit `02e0395` on `release/v0.1.0`.
+- Verdict: **Ready for G4.** Clean installs and offline demos of the published candidate passed
+  on Windows and Ubuntu. The Windows Console and local data refresh checks also passed.
+- The release branch CI passed on this commit, including the Ubuntu test matrix and source-tree
+  demo. The [TestPyPI publish workflow](https://github.com/lephucchi/vnstratlab/actions/runs/45834928926)
+  passed. The [release branch CI](https://github.com/lephucchi/vnstratlab/actions/runs/45834915275)
+  tests a source install on Ubuntu. The separate [Linux TestPyPI smoke run](https://github.com/lephucchi/vnstratlab/actions/runs/47480811328)
+  verifies the published wheel itself.
+
+| Check | Result |
+|---|---|
+| TestPyPI wheel, clean Windows Python 3.11.7 venv | Pass. Downloaded `vnstratlab-0.1.0rc1-py3-none-any.whl` from TestPyPI and installed dependencies from PyPI. `pip check` passed and `vnstratlab --version` reported `0.1.0rc1`. |
+| `vnstratlab doctor` | Pass. Default config validated in a fresh app home. Reported a partial 2027 holiday calendar and 13 open data gaps. |
+| `vnstratlab demo --quiet` | Pass in 63.3 s. Synthetic data, 19 trials, zero skipped, three separate S17 equal-weight benchmark rows without the risk layer. |
+| Console, Chromium over loopback | Pass with a separate app home. Started the full demo from Hướng dẫn, checked the run DAG and successful status for all six tasks, retrieved the simulation log, and opened Kết quả. The synthetic banner, 22 result rows and equity chart rendered with no uncaught JavaScript errors. The demo left the app-home market stores empty. |
+| TestPyPI wheel, clean Ubuntu Python 3.12.16 venv | Pass. A GitHub-hosted Ubuntu runner downloaded the wheel from TestPyPI, verified the same SHA-256 as on Windows, and installed dependencies from PyPI. `pip check`, version verification and `doctor` passed. `demo --quiet` completed in 22.8 s with 19 trials, zero skipped and three separate S17 benchmarks. |
+| `mkdocs build --strict` | Pass with the updated report. |
+| Release documentation and prior findings | The release README and changelog reflect v0.1.0. [PR #95](https://github.com/lephucchi/vnstratlab/pull/95) backported the breaker re-arm fix and the separate no-risk benchmark for R1 and R2. [PR #97](https://github.com/lephucchi/vnstratlab/pull/97) set the RC package version. There were no open PRs targeting the release branch at recheck time. |
+
+Wheel SHA-256: `db6df3d5a2c3c323013ac3ed2ad1522f98177fbfdc698ad063d74aae6f01628c`.
+
+### Owner's local market-data refresh
+
+Refreshed the existing Yahoo store using `develop` at `a0ca27b`, separately from the isolated
+RC checks. Run `20261205T044557Z-5080c39c` returned `ok_with_warnings`: 98 rows written,
+zero revisions and 14 rows dropped. The 14 warnings were `missing_ticker` on 2026-11-24,
+the already documented missing session. The run had zero data-quality errors.
+
+After `data rebuild` and `features build`, all 14 symbols had rows through 2026-12-04 in each
+table: 31,473 in `prices_daily`, 27,681 in `prices_exec` and 27,691 in `features_daily`.
+These counts verify refresh and rebuild coverage. The baseline performance tables below still
+describe the earlier run, and the Yahoo and membership-history limitations still apply.
+
+### Owner approval
+
+The release PR restores the final package version `0.1.0` so the final tag can match the package
+metadata. The checks above exercised the published `0.1.0rc1` wheel. At G4, review the remaining
+interim Yahoo data and survivorship limitations, the `[VERIFY]` market and cost settings, and the
+v0.1 scope. Walk-forward selection, full benchmark comparisons and stress tests remain v0.2 work.
+
+## Original G3 assessment — 2026-11-26
+
+The sections below preserve the baseline evidence and recommendations for `0898969`, before
+the release fixes and RC publish. Use the recheck above for the current verdict and open items.
+
 - Date / analyst / commit: 2026-11-26 / Reality Analyst (G3, AI agent) / `release/v0.1.0` at
   `0898969` (CI run 45809703810 green on that commit)
 - Scope: lean G3 (owner decision 2026-11-26). G3.1 to G3.3 are N/A because their tools ship in
@@ -396,7 +443,7 @@ Issue #65 covers:
 - **R5: market and cost rules are [VERIFY].** The settlement offset, lots, ticks, limits, fees
   and slippage are not confirmed against official sources.
 
-## Recommendation to owner
+## Original recommendation to owner
 
 **Verdict: Not ready.** The release is close. Do C1 to C3 on `release/v0.1.0` (light-tier
 docs/chore PRs), then re-check G3.5 with the rc. After that the verdict becomes **Ready with
