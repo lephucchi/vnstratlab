@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796453355954,
+  "lastUpdate": 1796463813043,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2243,6 +2243,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00028265900638215077",
             "extra": "mean: 16.33142846666639 msec\nrounds: 15"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "570b673a36786979fc2d14fba9ea9ce672a907fb",
+          "message": "feat(paper): persist three replayable executable books (#107)\n\n* feat(paper): persist three replayable executable books\n\n* docs(po): record paper books and lab diagnostics\n\n* fix(paper): retain saved execution basis for late dividends\n\n---------\n\nCo-authored-by: Le Phuc Chi <lephucchi@users.noreply.github.com>",
+          "timestamp": "2026-12-05T16:42:54+07:00",
+          "tree_id": "c4864ffdd42c99675d40b2277d7866a1fe194409",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/570b673a36786979fc2d14fba9ea9ce672a907fb"
+        },
+        "date": 1796463812346,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 3.4702318875922322,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01334759264918811",
+            "extra": "mean: 288.16518100000366 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 81.62973087468143,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00023275204307822667",
+            "extra": "mean: 12.250438526315952 msec\nrounds: 19"
           }
         ]
       }
