@@ -170,18 +170,20 @@ in `lab.duckdb`. `--dry-run` computes the same evidence without creating or writ
 After an executable backtest, replay the lab's historical decisions through the simulator:
 
 ```bash
-vnstratlab meta-backtest --source synthetic --horizon short --out docs/reports
-vnstratlab meta-backtest --source synthetic --horizon medium --out docs/reports
-vnstratlab meta-backtest --source synthetic --horizon long --out docs/reports
+vnstratlab meta-backtest --source synthetic --retrospective --horizon short --out docs/reports
+vnstratlab meta-backtest --source synthetic --retrospective --horizon medium --out docs/reports
+vnstratlab meta-backtest --source synthetic --retrospective --horizon long --out docs/reports
 ```
 
 The report compares the gated lab, equal weight of all runnable strategies, the last-window
 winner and the S17 benchmark. Each selector sees completed returns as of its decision close
-and runs a separate executable book with the same starting capital and costs. For historical
-research the current trial family is fixed throughout; `--asof YYYY-MM-DD` bounds the replay.
+and runs a separate executable book with the same starting capital and costs. By default it
+uses only trials registered before that decision date in Vietnam. `--asof YYYY-MM-DD` bounds
+the replay. `--retrospective` fixes the trial family for synthetic diagnostics only.
 The lab and its strategy-based comparators use the risk layer. Standalone S17 does not.
 
-Without `--out`, Markdown is printed to stdout. Keep reports based on your real market store
+The command prints Markdown to stdout. `--out` also saves it, and `--dry-run` skips saving.
+Keep reports based on your real market store
 outside the repository. Synthetic reports demonstrate reproducibility and do not determine
 whether the selector changes under [ADR-004](adr/ADR-004-selection-method.md).
 

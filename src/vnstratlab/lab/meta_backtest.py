@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from vnstratlab.data.pipeline import VN_TZ
 from vnstratlab.data.store import MarketStore, kind_of_source
 from vnstratlab.demo import decision_targets
-from vnstratlab.engine import ENGINE_VERSION, make_params, run_simulation
+from vnstratlab.engine import make_params, run_simulation
 from vnstratlab.engine.loop import build_bars
 from vnstratlab.lab.metrics import max_drawdown
 from vnstratlab.lab.selector import gate1_candidates, load_selection_inputs, select
@@ -51,6 +52,7 @@ class Decisions:
 class MetaBacktest:
     source: str
     horizon: Horizon
+    retrospective: bool
     first_decision: date
     returns: pd.DataFrame
     turnover: pd.DataFrame
@@ -73,8 +75,10 @@ def decision_schedule(
     benchmark: pd.Series,
     trial_targets: Mapping[str, Mapping[date, pd.Series]],
     s17_targets: Mapping[date, pd.Series],
+    *,
+    registered_dates: Mapping[str, date] | None,
 ) -> Decisions:
-    """Form stock targets at each close using only completed returns as of that close."""
+    """Use completed returns and trials registered before the decision day."""
     portfolios: dict[str, dict[date, pd.Series]] = {
         "gated": {},
         "equal_weight_strategies": {},
@@ -85,8 +89,13 @@ def decision_schedule(
     gated_days = 0
     for day in days:
         cutoff = pd.Timestamp(day)
-        known = history.loc[history.index <= cutoff]
-        passed = gate1_candidates(historical.loc[historical.index <= cutoff], cfg, horizon)
+        visible = [
+            trial_id
+            for trial_id in history.columns
+            if registered_dates is None or registered_dates[trial_id] < day
+        ]
+        known = history.loc[history.index <= cutoff, visible].dropna(how="all")
+        passed = gate1_candidates(historical.loc[historical.index <= cutoff, visible], cfg, horizon)
         s17 = s17_targets[day]
         choice = select(
             known,
@@ -96,7 +105,11 @@ def decision_schedule(
             cfg=cfg,
             gate1_passed=passed,
         )
-        eligible = {trial_id: targets[day] for trial_id, targets in trial_targets.items()}
+        eligible = {
+            trial_id: trial_targets[trial_id][day]
+            for trial_id in visible
+            if trial_id in trial_targets
+        }
         sleeve = s17 * choice.benchmark_weight
         for trial_id, weight in choice.weights.items():
             sleeve = sleeve.add(eligible[trial_id] * weight, fill_value=0.0)
@@ -159,13 +172,33 @@ def _independent_annual_outcomes(days: Sequence[date]) -> int:
 
 
 def run_meta_backtest(
-    cfg: AppConfig, paths: AppPaths, source: str, horizon: Horizon, *, asof: date | None = None
+    cfg: AppConfig,
+    paths: AppPaths,
+    source: str,
+    horizon: Horizon,
+    *,
+    asof: date | None = None,
+    retrospective: bool = False,
 ) -> MetaBacktest:
     """Replay equal-capital books from the first completed stored trial return."""
-    history = load_selection_inputs(cfg, paths, source, horizon, asof=asof, retrospective=True)
-    available = history.returns.dropna(how="all")
-    if len(available) < 2:
+    if retrospective and source != "synthetic":
+        raise MetaBacktestError("--retrospective requires --source synthetic")
+    history = load_selection_inputs(
+        cfg, paths, source, horizon, asof=asof, retrospective=retrospective
+    )
+    if len(history.returns.dropna(how="all")) < 2:
         raise MetaBacktestError("need at least two executable trial periods; run `backtest --all`")
+    with LabStore(paths.lab_db, read_only=True) as registry:
+        records = [rec for rec in registry.list() if rec.trial_id in history.returns]
+    registered_dates = {rec.trial_id: rec.registered_at.astimezone(VN_TZ).date() for rec in records}
+    available = history.returns.copy()
+    if not retrospective:
+        ends = pd.to_datetime(available.index)
+        for trial_id, registered in registered_dates.items():
+            available.loc[ends <= pd.Timestamp(registered), trial_id] = np.nan
+    available = available.dropna(how="all")
+    if len(available) < 2:
+        raise MetaBacktestError("need at least two executable trial periods after registration")
     first = pd.Timestamp(available.index.min()).date()
     last = pd.Timestamp(available.index.max()).date()
     kind = kind_of_source(source)
@@ -179,29 +212,28 @@ def run_meta_backtest(
     trial_targets: dict[str, dict[date, pd.Series]] = {}
     histories = history.returns.copy()
     historical = history.historical.copy()
-    with LabStore(paths.lab_db, read_only=True) as registry:
-        for record in registry.list():
-            if record.trial_id not in histories or record.engine_version != ENGINE_VERSION:
-                continue
-            strategy = rebuild_trial(record)
-            if isinstance(strategy, str):
-                histories[record.trial_id] = np.nan
-                historical[record.trial_id] = np.nan
-                continue
-            targets = decision_targets(
-                strategy[0],
-                horizon,
-                inputs.features,
-                inputs.feature_dates,
-                inputs.session_dates,
-                inputs.calendar,
-                set(inputs.sessions),
-                inputs.start,
-                inputs.end,
-            )
-            trial_targets[record.trial_id] = {day: targets[day] for day in days}
+    for record in records:
+        strategy = rebuild_trial(record)
+        if isinstance(strategy, str):
+            histories[record.trial_id] = np.nan
+            historical[record.trial_id] = np.nan
+            continue
+        targets = decision_targets(
+            strategy[0],
+            horizon,
+            inputs.features,
+            inputs.feature_dates,
+            inputs.session_dates,
+            inputs.calendar,
+            set(inputs.sessions),
+            inputs.start,
+            inputs.end,
+        )
+        trial_targets[record.trial_id] = {day: targets[day] for day in days}
     if not trial_targets:
         raise MetaBacktestError("no registered trial can be replayed for this horizon")
+    if not retrospective and all(registered_dates[tid] >= days[-2] for tid in trial_targets):
+        raise MetaBacktestError("no trial was registered before a decision with a complete outcome")
 
     decisions = decision_schedule(
         cfg,
@@ -212,6 +244,7 @@ def run_meta_backtest(
         history.benchmark,
         trial_targets,
         benchmark_weights,
+        registered_dates=None if retrospective else registered_dates,
     )
     returns: dict[str, pd.Series] = {}
     turnover: dict[str, pd.Series] = {}
@@ -247,6 +280,7 @@ def run_meta_backtest(
     return MetaBacktest(
         source,
         horizon,
+        retrospective,
         days[0],
         returns_frame,
         turnover_frame,
@@ -304,7 +338,9 @@ def format_meta_backtest(result: MetaBacktest) -> str:
             f"fallback on {result.fallback_days}. "
             f"Unavailable registered trials: {result.unavailable_trials}.",
             "",
-            "## ADR-004 switching evidence",
+            "## ADR-004 switching diagnostics"
+            if result.retrospective
+            else "## ADR-004 switching evidence",
             "",
             f"- One-sided paired block-bootstrap p-value (last-window winner minus gated): {p} "
             f"(criterion: p < 0.10; {p_check}).",
@@ -313,14 +349,18 @@ def format_meta_backtest(result: MetaBacktest) -> str:
             f"- Matched periods: {n} (minimum {result.minimum_periods}; "
             f"{'pass' if n >= result.minimum_periods else 'not met'}).",
             "",
-            "The switching decision belongs to release gate G3. Historical replay is in-sample "
-            "by design for trial parameters registered later.",
+            "This fixed-cohort synthetic replay cannot support an ADR-004 switch."
+            if result.retrospective
+            else "The switching decision belongs to release gate G3.",
             "",
             "## Method",
             "",
-            "The current registered trial set is held fixed for this research replay. At each "
-            "close the selector sees only returns ending by that close. Targets take effect from "
-            "the next open. The last-window baseline ranks trials by trailing Sharpe using the "
+            "The retrospective run uses the current trial set even before registration."
+            if result.retrospective
+            else "Trials become eligible on decision days after registration (Vietnam time).",
+            "",
+            "The selector uses returns available by the decision close. Targets take effect at the "
+            "next open. The last-window baseline ranks trials by trailing Sharpe using the "
             "configured ranking window. If no trial has finite Sharpe, it uses S17 targets.",
             "",
             "Each selector starts with the same configured capital and is replayed through the "

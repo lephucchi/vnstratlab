@@ -1249,6 +1249,11 @@ def meta_backtest(
     out: Annotated[
         Path | None, typer.Option("--out", help="Also write the Markdown report to this directory.")
     ] = None,
+    retrospective: Annotated[
+        bool,
+        typer.Option("--retrospective", help="Use a fixed trial cohort for synthetic research."),
+    ] = False,
+    dry_run: DryRun = False,
 ) -> None:
     """Replay the gated selector, two naive selectors and S17 through the executable simulator."""
     import duckdb
@@ -1272,9 +1277,10 @@ def meta_backtest(
             source or cfg.data.source,
             horizon.value,
             asof=cutoff,
+            retrospective=retrospective,
         )
         report = format_meta_backtest(result)
-        if out is not None:
+        if out is not None and not dry_run:
             out.mkdir(parents=True, exist_ok=True)
             (out / f"meta-backtest-{horizon.value}.md").write_text(
                 report, encoding="utf-8", newline="\n"

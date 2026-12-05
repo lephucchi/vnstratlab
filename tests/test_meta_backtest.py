@@ -41,12 +41,56 @@ def test_decision_schedule_uses_only_completed_periods(
 
     monkeypatch.setattr(meta_backtest, "select", select)
     decisions = meta_backtest.decision_schedule(
-        cfg, "short", [asof], returns, returns, benchmark, targets, s17
+        cfg,
+        "short",
+        [asof],
+        returns,
+        returns,
+        benchmark,
+        targets,
+        s17,
+        registered_dates={trial_id: date(2020, 1, 1) for trial_id in targets},
     )
     assert decisions.targets["gated"][asof].to_dict() == pytest.approx({"ACB": 0.3, "BID": 0.7})
     assert decisions.targets["equal_weight_strategies"][asof].to_dict() == {"ACB": 0.5, "BID": 0.5}
     assert decisions.targets["last_winner"][asof].to_dict() == {"ACB": 1.0}
     assert decisions.targets["s17"][asof].to_dict() == s17[asof].to_dict()
+
+
+def test_decision_schedule_excludes_unknown_trial_from_all_selectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(tmp_path)
+    dates = pd.date_range("2020-01-03", periods=4, freq="W-FRI")
+    first, next_day = dates[2].date(), dates[3].date()
+    returns = pd.DataFrame(
+        {"early": [0.01, 0.08, 0.01, 0.03], "late": [0.42, 0.41, 0.40, 0.39]}, index=dates
+    )
+    stocks = {"early": pd.Series({"ACB": 1.0}), "late": pd.Series({"BID": 1.0})}
+    targets = {tid: {first: target, next_day: target} for tid, target in stocks.items()}
+    s17 = {day: pd.Series({"ACB": 0.5, "BID": 0.5}) for day in (first, next_day)}
+    seen: list[list[str]] = []
+
+    def gate(known: pd.DataFrame, *_: object) -> tuple[str, ...]:
+        seen.append(list(known))
+        return tuple(known)
+
+    monkeypatch.setattr(meta_backtest, "gate1_candidates", gate)
+    decisions = meta_backtest.decision_schedule(
+        cfg,
+        "short",
+        [first, next_day],
+        returns,
+        returns,
+        pd.Series(0.0, index=dates),
+        targets,
+        s17,
+        registered_dates={"early": date(2020, 1, 1), "late": first},
+    )
+    assert seen == [["early"], ["early", "late"]]
+    assert decisions.targets["equal_weight_strategies"][first].to_dict() == {"ACB": 1.0}
+    assert decisions.targets["last_winner"][first].to_dict() == {"ACB": 1.0}
+    assert decisions.targets["last_winner"][next_day].to_dict() == {"BID": 1.0}
 
 
 def test_switching_evidence_uses_paired_one_sided_blocks() -> None:
@@ -79,6 +123,16 @@ def test_synthetic_cli_replay_writes_three_reports(
     )
 
     runner = CliRunner()
+    no_history = runner.invoke(
+        app, ["meta-backtest", "--source", "synthetic", "--horizon", "short"]
+    )
+    assert no_history.exit_code == 1
+    assert "need at least two executable trial periods after registration" in no_history.output
+    unsupported = runner.invoke(
+        app, ["meta-backtest", "--source", "yahoo", "--horizon", "short", "--retrospective"]
+    )
+    assert unsupported.exit_code == 1
+    assert "--retrospective requires --source synthetic" in unsupported.output
     for horizon in ("short", "medium", "long"):
         out = tmp_path / "reports"
         cutoff = ["--asof", "2017-05-01"] if horizon == "long" else []
@@ -90,6 +144,7 @@ def test_synthetic_cli_replay_writes_three_reports(
                 "synthetic",
                 "--horizon",
                 horizon,
+                "--retrospective",
                 "--out",
                 str(out),
                 *cutoff,
@@ -103,7 +158,8 @@ def test_synthetic_cli_replay_writes_three_reports(
         assert "| Equal weight of strategies |" in report
         assert "| Last-window winner |" in report
         assert "| S17 equal-weight stocks |" in report
-        assert "ADR-004 switching evidence" in report
+        assert "ADR-004 switching diagnostics" in report
+        assert "cannot support an ADR-004 switch" in report
         if horizon == "long":
             assert "1 complete non-overlapping 12-month outcomes" in report
             assert "to 2017-04-28 close" in report
