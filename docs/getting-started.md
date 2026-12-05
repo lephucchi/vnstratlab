@@ -158,9 +158,12 @@ The cycle recalculates DSR, PBO and the minimum-period check on the historical s
 `--asof`, using the registered trials known by that date. SPA compares the survivors with a
 separate executable S17 equal-weight replay on common return periods. This replay uses the
 same simulator with fees, slippage and lot rules. MCS selects the remaining models, then
-shrunk Hedge weights allocate among them within the configured cap. Any allocation left by the
-caps goes to S17. Without sufficient evidence the cycle records `hold_benchmark`. Missing
-benchmark periods prevent a statistical comparison.
+shrunk Hedge weights allocate among them within the configured cap. Gate 1 counts every
+registered trial. For MCS, identical return profiles share one representative (the lowest
+trial ID), and a profile with a constant return advantage represents its group. This gives
+each retained profile one allocation cap. Any allocation left by the caps goes to S17.
+Without sufficient evidence the cycle records `hold_benchmark`. Missing benchmark periods
+prevent a statistical comparison.
 
 Each cycle records its source, horizon, cutoff, tests, weights and outcome in `selection_runs`
 in `lab.duckdb`. `--dry-run` computes the same evidence without creating or writing the store.
