@@ -1,0 +1,39 @@
+name: v0.1.0rc1 TestPyPI Linux smoke
+
+on:
+  push:
+    branches: [codex/v0.1.0-linux-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  testpypi-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and verify the published wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python --version
+          python -m venv rc-venv
+          source rc-venv/bin/activate
+          python -m pip download --no-deps --only-binary=:all: \
+            --index-url https://test.pypi.org/simple/ --dest rc-dist 'vnstratlab==0.1.0rc1'
+          wheel=rc-dist/vnstratlab-0.1.0rc1-py3-none-any.whl
+          printf '%s  %s\n' db6df3d5a2c3c323013ac3ed2ad1522f98177fbfdc698ad063d74aaE6f01628c "$wheel" | sha256sum --check
+          python -m pip install --index-url https://pypi.org/simple/ "$wheel"
+          python -m pip check
+          [[ "$(vnstratlab --version)" == 'vnstratlab 0.1.0rc1' ]]
+          vnstratlab --version
+          export APP_HOME="$RUNNER_TEMP/rc-app-home"
+          vnstratlab doctor
+          vnstratlab demo --quiet | tee rc-demo.log
+          grep -F 'trials run 19, skipped 0' rc-demo.log
+          grep -F 'benchmark rows (3)' rc-demo.log
+          grep -F 'no trials were registered' rc-demo.log
