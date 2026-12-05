@@ -367,3 +367,14 @@ def test_cli_pipeline_and_endpoint_on_a_backtest(
     assert ideal["mode"] == "ideal"
     assert {r["mode"] for r in ideal["rows"]} == {"ideal"}
     assert client.get("/api/lab/stats", params={"source": "synthetic"}).json() == body
+
+    from vnstratlab.lab.selector import load_selection_inputs
+
+    selection = load_selection_inputs(load_config(home), paths, "synthetic", "short")
+    assert not selection.benchmark.empty
+    assert selection.returns.index.equals(selection.benchmark.index)
+    assert not selection.returns.iloc[:, 0].equals(selection.benchmark)
+    picked = runner.invoke(app, ["lab", "--source", "synthetic", "--horizon", "short"])
+    assert picked.exit_code == 0, picked.output
+    assert "hold_benchmark" in picked.output
+    assert "selection_runs" in picked.output

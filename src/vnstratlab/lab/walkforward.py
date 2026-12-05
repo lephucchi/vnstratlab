@@ -280,6 +280,39 @@ def _simulate(
     )
 
 
+def benchmark_targets(inputs: WalkForwardInputs, horizon: Horizon) -> dict[date, pd.Series]:
+    """Point-in-time equal-weight universe targets on the horizon's decision days."""
+    from vnstratlab.strategies.builtin.s17_equal_weight import S17EqualWeight
+
+    return decision_targets(
+        S17EqualWeight({}, (horizon,)),
+        horizon,
+        inputs.features,
+        inputs.feature_dates,
+        inputs.session_dates,
+        inputs.calendar,
+        set(inputs.sessions),
+        inputs.start,
+        inputs.end,
+    )
+
+
+def run_benchmark(inputs: WalkForwardInputs, cfg: AppConfig, horizon: Horizon) -> pd.DataFrame:
+    """Replay the independent S17 benchmark with executable costs and no strategy risk layer."""
+    targets = benchmark_targets(inputs, horizon)
+    if len(targets) < 2:
+        return pd.DataFrame(columns=list(_PERIOD_COLUMNS))
+    capital = float(getattr(cfg.books, horizon).capital_vnd)
+    result = run_simulation(
+        inputs.frame.prices,
+        inputs.frame.actions,
+        targets,
+        inputs.calendar,
+        make_params(cfg, "executable", capital, lots=True, odd_lots=True),
+    )
+    return _periods(result, list(targets))
+
+
 def run_trial(
     inputs: WalkForwardInputs,
     registry: TrialRegistry,
