@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796451582750,
+  "lastUpdate": 1796452256715,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2129,6 +2129,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00028614851175136493",
             "extra": "mean: 17.803201923076 msec\nrounds: 13"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9fc816e42a78de04cbd0e7744b1215c9c79747ad",
+          "message": "feat(lab): select strategies with SPA, MCS and capped weights (#103)\n\n* fix(lab): keep ideal and executable statistics separate\n\n* feat(lab): select strategies with SPA, MCS and capped weights\n\n* fix(lab): collapse equivalent models before MCS\n\n---------\n\nCo-authored-by: Le Phuc Chi <lephucchi@users.noreply.github.com>",
+          "timestamp": "2026-12-05T13:30:20+07:00",
+          "tree_id": "7d128bab6cf9ea6efdc6d0a7ca2969edf7e887c1",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/9fc816e42a78de04cbd0e7744b1215c9c79747ad"
+        },
+        "date": 1796452256082,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 3.453199723986845,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018570324550951513",
+            "extra": "mean: 289.58649366665173 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 90.1991476598341,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0004908750439347313",
+            "extra": "mean: 11.086579263157523 msec\nrounds: 19"
           }
         ]
       }
