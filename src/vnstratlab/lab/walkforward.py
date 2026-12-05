@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -206,6 +206,8 @@ def load_inputs(
     source: str,
     start: date | None = None,
     end: date | None = None,
+    *,
+    known_reconstructed: Collection[str] = (),
 ) -> WalkForwardInputs:
     """Read features and execution prices of the configured universe from an open store."""
     version = store_feature_version(store)
@@ -217,7 +219,14 @@ def load_inputs(
             raise WalkForwardError("features_daily is empty: run `vnstratlab features build`")
         last = pd.Timestamp(row[0]).date()
     features = load_features(store, date(1990, 1, 1), last)
-    frame = load_execution_frame(store, universe_tickers(cfg), first, last, source)
+    frame = load_execution_frame(
+        store,
+        universe_tickers(cfg),
+        first,
+        last,
+        source,
+        known_reconstructed=known_reconstructed,
+    )
     if frame.prices.empty:
         raise WalkForwardError(f"no execution prices in {first} .. {last}: run `data rebuild`")
     calendar = TradingCalendar.from_config(cfg)

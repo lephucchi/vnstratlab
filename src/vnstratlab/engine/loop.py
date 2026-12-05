@@ -455,6 +455,14 @@ class Simulator:
     def equity_now(self) -> float:
         return self.ledger.cash_available + self.ledger.cash_pending + self._positions_value()
 
+    def step(self, today: date, weights: pd.Series | None = None) -> None:
+        """Run a complete session with an optional decision at the close."""
+        self.open_session(today)
+        self.mark(today)
+        if weights is not None:
+            self.decide(today, weights)
+        self.record(today)
+
     def record(self, today: date) -> None:
         ledger = self.ledger
         value = self._positions_value()
@@ -1015,9 +1023,5 @@ def run_simulation(
     if unknown:
         raise ValueError(f"target dates are not sessions in prices: {unknown[:3]}")
     for today in sim.sessions:
-        sim.open_session(today)
-        sim.mark(today)
-        if today in targets:
-            sim.decide(today, targets[today])
-        sim.record(today)
+        sim.step(today, targets.get(today))
     return sim.result()

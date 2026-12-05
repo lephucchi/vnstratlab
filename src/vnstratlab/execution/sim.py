@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from vnstratlab.calendar import TradingCalendar
 from vnstratlab.engine import SimParams, SimResult, Simulator, run_simulation
 from vnstratlab.engine.rules import Side
+
+if TYPE_CHECKING:
+    from vnstratlab.risk import RiskLayer
 
 
 def _side(value: Any) -> Side:
@@ -28,9 +31,21 @@ class SimExecutor:
         corporate_actions: pd.DataFrame | None,
         calendar: TradingCalendar,
         params: SimParams,
+        *,
+        risk: RiskLayer | None = None,
+        cooldown_sessions: int | None = None,
     ) -> None:
         self._args = (prices, corporate_actions, calendar, params)
-        self._sim = Simulator(prices, corporate_actions, calendar, params)
+        self._risk = risk
+        self._cooldown_sessions = cooldown_sessions
+        self._sim = Simulator(
+            prices,
+            corporate_actions,
+            calendar,
+            params,
+            risk=risk,
+            cooldown_sessions=cooldown_sessions,
+        )
         self._done = 0  # sessions already processed
         self._last: date | None = None
 
@@ -49,13 +64,14 @@ class SimExecutor:
         target = date.fromisoformat(trade_date)
         while self._done < len(self._sim.sessions) and self._sim.sessions[self._done] <= target:
             day = self._sim.sessions[self._done]
-            self._sim.open_session(day)
-            self._sim.mark(day)
-            self._sim.record(day)
+            self._step(day)
             self._done += 1
             self._last = day
         trades = self._sim.result().trades
         return trades[trades["session"] == target].reset_index(drop=True)
+
+    def _step(self, day: date) -> None:
+        self._sim.step(day)
 
     def result(self) -> SimResult:
         return self._sim.result()
@@ -63,4 +79,7 @@ class SimExecutor:
     def run(self, targets: Mapping[date, pd.Series]) -> SimResult:
         """Whole run from target weights (fresh state; independent of submit/fills)."""
         prices, actions, calendar, params = self._args
-        return run_simulation(prices, actions, targets, calendar, params)
+        return run_simulation(
+            prices, actions, targets, calendar, params,
+            risk=self._risk, cooldown_sessions=self._cooldown_sessions,
+        )  # fmt: skip

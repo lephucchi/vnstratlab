@@ -46,4 +46,6 @@ date       | card   | PR / commit      | summary                                
 2026-12-05 | #92 (mode) | PR #102 squash | Filter lab stats by mode, preserve executable as the API and dual-run summary default | 12 targeted; CI green | light tier
 2026-12-05 | P1-T22 | PR #103 squash | Executable selection with gate 1, SPA, MCS and capped Hedge weights; persist selection evidence | 44 targeted; CI green | full G2 approve after equivalent-model fix
 2026-12-05 | P1-T23 | PR #104 | Executable meta-backtest and three synthetic reports; point-in-time registration and runnable evidence windows | 11 targeted selector and meta tests; reports reproduced | full G2 approve after registration fix
+2026-12-05 | P1-T21 | PR #106 | Close #92: report median-rank PBO splits and document the DSR variance population | 19 targeted plus 2 slow; CI green | full G2 approve
+2026-12-05 | P1-T24 | issue #105 | Three persistent paper books, shared executable engine, daily equity and restart-safe SQLite replay | 20-session restart fixture and simulator parity | full G2
 ```
