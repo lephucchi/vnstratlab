@@ -12,13 +12,18 @@ of ``trial_registry.registered_at``; engine.md section 12), fixed when the row i
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import pandas as pd
 
 from vnstratlab.lab.trials import TrialError, TrialRegistry
+
+if TYPE_CHECKING:
+    from vnstratlab.lab.selector import Selection
 
 OOS_TABLE = "oos_returns"
 OOS_COLUMNS = (
@@ -101,9 +106,52 @@ class LabStore(TrialRegistry):
                     PRIMARY KEY (trial_id, mode, source, segment)
                 )"""
             )
+            self._con.execute(
+                """CREATE TABLE IF NOT EXISTS selection_runs (
+                    run_id VARCHAR PRIMARY KEY,
+                    source VARCHAR NOT NULL,
+                    horizon VARCHAR NOT NULL,
+                    "asof" DATE NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    gate1_passed JSON NOT NULL,
+                    spa_pvalue DOUBLE,
+                    mcs_members JSON NOT NULL,
+                    weights_json JSON NOT NULL,
+                    benchmark_weight DOUBLE NOT NULL,
+                    status VARCHAR NOT NULL,
+                    reason VARCHAR
+                )"""
+            )
 
     def __enter__(self) -> LabStore:
         return self
+
+    def append_selection(self, source: str, horizon: str, decision: Selection) -> str:
+        """Append a complete strategy selection in one statement and return the run id."""
+        if self.read_only:
+            raise TrialError("lab store opened read-only: cannot append selection_runs")
+        run_id = uuid4().hex
+        self._con.execute(
+            """INSERT INTO selection_runs (
+                run_id, source, horizon, "asof", created_at, gate1_passed, spa_pvalue,
+                mcs_members, weights_json, benchmark_weight, status, reason
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                run_id,
+                source,
+                horizon,
+                decision.asof,
+                datetime.now(UTC),
+                json.dumps(decision.gate1_passed),
+                decision.spa_pvalue,
+                json.dumps(decision.mcs_members),
+                json.dumps(decision.weights, allow_nan=False),
+                decision.benchmark_weight,
+                decision.status,
+                decision.reason,
+            ],
+        )
+        return run_id
 
     def _has_oos(self) -> bool:
         row = self._con.execute(

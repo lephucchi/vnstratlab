@@ -894,6 +894,9 @@ def lab(
         Horizon | None, typer.Option("--horizon", help="Horizon of the selection cycle.")
     ] = None,
     asof: Annotated[str | None, typer.Option("--asof", help="YYYY-MM-DD")] = None,
+    source: Annotated[
+        str | None, typer.Option("--source", help="Override the data source.")
+    ] = None,
     dry_run: DryRun = False,
 ) -> None:
     """Run one strategy-selection cycle (gates, MCS, weights) for a horizon.
@@ -904,7 +907,36 @@ def lab(
         return
     if horizon is None:
         raise typer.BadParameter("Missing option '--horizon'.", param_hint="--horizon")
-    _not_implemented("P1-T22")
+
+    import duckdb
+
+    from vnstratlab.data.pipeline import VN_TZ
+    from vnstratlab.lab.selector import run_selection
+    from vnstratlab.lab.trials import TrialError
+    from vnstratlab.lab.walkforward import WalkForwardError, data_label
+
+    cfg = _load_cfg_or_exit()
+    paths = get_paths()
+    name = source or cfg.data.source
+    day = _parse_date(asof, "--asof") or utc_now().astimezone(VN_TZ).date()
+    try:
+        result = run_selection(cfg, paths, name, horizon.value, day, dry_run=dry_run)
+    except duckdb.Error as exc:
+        _lab_db_error(paths.lab_db, exc)
+    except (TrialError, WalkForwardError, ValueError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(data_label(name))
+    typer.echo(f"{horizon.value} {day} | {result.status} | executable")
+    if result.reason:
+        typer.echo(result.reason)
+    typer.echo(f"Gate 1: {len(result.gate1_passed)} passed; MCS: {len(result.mcs_members)}")
+    if result.spa_pvalue is not None:
+        typer.echo(f"SPA p-value: {result.spa_pvalue:.4f}")
+    for tid, weight in result.weights.items():
+        typer.echo(f"{tid} {weight:.2%}")
+    typer.echo(f"S17 equal-weight benchmark {result.benchmark_weight:.2%}")
+    typer.echo("Dry run: nothing written." if dry_run else "Stored in lab.duckdb: selection_runs")
 
 
 def _load_cfg_or_exit() -> AppConfig:

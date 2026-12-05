@@ -145,6 +145,29 @@ Synthetic runs are labelled `SYNTHETIC DATA`; real-data runs carry the Yahoo / s
 `backtest_all` pipeline in the Console, and `GET /api/backtest/summary?source=` returns the
 summary rows.
 
+### Select strategies for a horizon: `vnstratlab lab`
+
+After a backtest that includes executable mode, run a lab selection cycle:
+
+```bash
+vnstratlab lab --horizon short --source synthetic --dry-run
+vnstratlab lab --horizon short --source synthetic --asof 2020-12-31
+```
+
+The cycle recalculates DSR, PBO and the minimum-period check on the historical segment through
+`--asof`, using the registered trials known by that date. SPA compares the survivors with a
+separate executable S17 equal-weight replay on common return periods. This replay uses the
+same simulator with fees, slippage and lot rules. MCS selects the remaining models, then
+shrunk Hedge weights allocate among them within the configured cap. Gate 1 counts every
+registered trial. For MCS, identical return profiles share one representative (the lowest
+trial ID), and a profile with a constant return advantage represents its group. This gives
+each retained profile one allocation cap. Any allocation left by the caps goes to S17.
+Without sufficient evidence the cycle records `hold_benchmark`. Missing benchmark periods
+prevent a statistical comparison.
+
+Each cycle records its source, horizon, cutoff, tests, weights and outcome in `selection_runs`
+in `lab.duckdb`. `--dry-run` computes the same evidence without creating or writing the store.
+
 ### Which stocks now, and one stock in detail: `recommend` and `stock`
 
 Both are read-only on your stores, need the same prerequisites as `backtest` (a store with
@@ -157,7 +180,7 @@ vnstratlab stock ACB                      # numbers, each strategy's signal, a r
 vnstratlab stock ACB --horizon medium --source synthetic
 ```
 
-`recommend` is a **preview** until the lab selection (P1-T22) exists: the registered trials of a
+`recommend` shows a **preview** independently of the `lab` cycle: the registered trials of a
 horizon get equal weight, then the risk layer applies once (ATR sizing, max weight, max
 positions). Each line shows the weight, how many strategies hold the stock (consensus), round
 lots and odd lot, an entry zone, the ATR stop and the estimated buying cost. An enabled strategy

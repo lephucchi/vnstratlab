@@ -7,6 +7,9 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Gated strategy selection (P1-T22):** `vnstratlab lab --horizon H` evaluates executable trial
+  returns against an after-cost S17 benchmark using DSR, PBO, SPA and MCS, caps the shrunk Hedge
+  weights, and records `selection_runs` with `hold_benchmark` when no selection qualifies.
 - **Console stock insight UI (X-stock-ui):** recommendations on Kết quả and a Tổng quan mini card,
   new Cổ phiếu page (picker, live analysis run, numbers, signals, backtest, risk, compare), palette
   and tour entries, contract-shaped `?mock=1` data (`docs/cards/stock-insight-api.md`).

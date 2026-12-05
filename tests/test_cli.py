@@ -57,7 +57,6 @@ def test_version() -> None:
 @pytest.mark.parametrize(
     ("args", "card"),
     [
-        (["lab", "--horizon", "short"], "P1-T22"),
         (["meta-backtest", "--horizon", "long"], "P1-T23"),
         (["stress", "--horizon", "medium"], "P1-T33"),
         (["daily", "--dry-run"], "P1-T26"),
@@ -374,9 +373,10 @@ def test_lab_selection_command_still_works_with_subcommands(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("APP_HOME", str(tmp_path / "home"))
-    stub = runner.invoke(app, ["lab", "--horizon", "short", "--dry-run"])
-    assert stub.exit_code == 1
-    assert "P1-T22" in plain(stub)
+    dry = runner.invoke(app, ["lab", "--horizon", "short", "--dry-run"])
+    assert dry.exit_code == 0, dry.output
+    assert "hold_benchmark" in plain(dry)
+    assert not lab_db(tmp_path / "home").exists()
     missing = runner.invoke(app, ["lab"])
     assert missing.exit_code == 2
     assert "--horizon" in plain(missing)

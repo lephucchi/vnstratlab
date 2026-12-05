@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple, cast
 
@@ -193,6 +193,35 @@ def pbo_cscv(
     return float(np.mean(np.asarray(lambdas) <= 0.0)), lambdas
 
 
+class HistoricalEvidence(NamedTuple):
+    dsr: dict[str, float]
+    var_sr: float
+    pbo: float
+
+
+def historical_evidence(
+    series: Mapping[str, pd.Series],
+    *,
+    min_periods: int,
+    seed: int,
+    s: int = DEFAULT_CSCV_BLOCKS,
+) -> HistoricalEvidence:
+    """Gate evidence on aligned historical periods, counting every supplied trial in DSR."""
+    sharpes = {tid: sharpe(returns.to_numpy()) for tid, returns in series.items()}
+    finite = [value for value in sharpes.values() if math.isfinite(value)]
+    var_sr = float(np.var(finite, ddof=1)) if len(finite) >= 2 else math.nan
+    eligible = [returns for returns in series.values() if len(returns) >= min_periods]
+    pbo = math.nan
+    if len(eligible) >= 2:
+        aligned = pd.concat(eligible, axis=1).sort_index().dropna()
+        pbo, _ = pbo_cscv(aligned.to_numpy(), s, seed=seed)
+    dsr = {}
+    for tid, returns in series.items():
+        skew, kurt = skew_kurt(returns.to_numpy())
+        dsr[tid] = deflated_sharpe(sharpes[tid], len(returns), skew, kurt, len(series), var_sr).dsr
+    return HistoricalEvidence(dsr, var_sr, pbo)
+
+
 def trial_stats(
     store: LabStore,
     source: str,
@@ -233,20 +262,12 @@ def trial_stats(
             for seg in SEGMENTS
         }
     n_trials = len(records)
-    finite = np.array(
-        [
-            v
-            for v in (sharpe(x["historical"].to_numpy()) for x in series.values())
-            if math.isfinite(v)
-        ]
+    evidence = historical_evidence(
+        {tid: segments["historical"] for tid, segments in series.items()},
+        min_periods=min_periods,
+        seed=seed,
+        s=s,
     )
-    var_sr = float(np.var(finite, ddof=1)) if finite.size >= 2 else math.nan
-
-    eligible = [tid for tid, x in series.items() if len(x["historical"]) >= min_periods]
-    pbo = math.nan
-    if len(eligible) >= 2:
-        aligned = pd.concat([series[t]["historical"].rename(t) for t in eligible], axis=1).dropna()
-        pbo, _ = pbo_cscv(aligned.to_numpy(), s, seed=seed)
 
     rows: list[dict[str, object]] = []
     for rec in records:
@@ -255,9 +276,6 @@ def trial_stats(
             sr = sharpe(ret)
             skew, kurt = skew_kurt(ret)
             historical = segment == "historical"
-            dsr = math.nan
-            if historical:
-                dsr = deflated_sharpe(sr, len(ret), skew, kurt, n_trials, var_sr).dsr
             rows.append(
                 {
                     "trial_id": rec.trial_id,
@@ -269,10 +287,10 @@ def trial_stats(
                     "sr": sr,
                     "skew": skew,
                     "kurt": kurt,
-                    "dsr": dsr,
+                    "dsr": evidence.dsr[rec.trial_id] if historical else math.nan,
                     "n_trials": n_trials if historical else math.nan,
-                    "var_sr": var_sr if historical else math.nan,
-                    "pbo": pbo if historical else math.nan,
+                    "var_sr": evidence.var_sr if historical else math.nan,
+                    "pbo": evidence.pbo if historical else math.nan,
                     "computed_at": stamp,
                     "feature_version": rec.feature_version,
                     "engine_version": rec.engine_version,
