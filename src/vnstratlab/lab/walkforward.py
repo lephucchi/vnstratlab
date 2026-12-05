@@ -196,7 +196,7 @@ def default_start(store: MarketStore) -> date:
     ).fetchall()
     if not rows:
         raise WalkForwardError("features_daily is empty: run `vnstratlab features build`")
-    days = [pd.Timestamp(r[0]).date() for r in rows]
+    days: list[date] = [pd.Timestamp(r[0]).date() for r in rows]
     return days[min(WARMUP_SESSIONS, len(days) - 1)]
 
 
