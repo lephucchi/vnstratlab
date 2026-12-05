@@ -262,18 +262,20 @@ def _bt_report(ctx: RunContext) -> Mapping[str, Any]:
 
 
 def _bt_lab_stats(ctx: RunContext) -> Mapping[str, Any]:
-    """DSR and PBO of the current trials (executable mode) into ``lab.duckdb`` (trial_stats)."""
+    """Store DSR and PBO for the run's mode, preferring executable when both ran."""
     from vnstratlab.lab.stats import add_gate_columns, compute_lab_stats
 
     result = ctx.state["backtest"]
     cfg = _config(ctx)
-    frame = compute_lab_stats(cfg, get_paths(ctx.home), result.source, mode="executable")
+    mode = "executable" if "executable" in result.modes else "ideal"
+    frame = compute_lab_stats(cfg, get_paths(ctx.home), result.source, mode=mode)
     gated = add_gate_columns(frame, cfg)
     hist = gated[gated["segment"] == "historical"]
     ctx.state["lab_stats"] = gated
-    ctx.note(f"lab stats: DSR and PBO of {len(hist)} trial(s)")
+    ctx.note(f"lab stats ({mode}): DSR and PBO of {len(hist)} trial(s)")
     return {
         "source": result.source,
+        "mode": mode,
         "trials": len(hist),
         "periods_ok": int((hist["periods_ok"] == True).sum()),  # noqa: E712
         "dsr_ok": int((hist["dsr_ok"] == True).sum()),  # noqa: E712

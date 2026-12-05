@@ -45,9 +45,10 @@ due: 2026-11-30
   skew, kurt, dsr, n_trials, var_sr, pbo, computed_at, feature_version, engine_version)`.
 - `vnstratlab lab stats [--horizon H] [--source S] [--mode M]` prints the table with
   gate-1 pass/fail columns (DSR ≥ dsr_min, PBO ≤ pbo_max, periods ≥ min_periods) — no
-  selection yet (P1-T22). `GET /api/lab/stats?horizon=&source=` returns the rows. Add a
-  `lab_stats` task to the `backtest_all` pipeline after `backtest` (summary: counts passing
-  each gate). The `cli` field for the pipeline stays `vnstratlab backtest --all`.
+  selection yet (P1-T22). `GET /api/lab/stats` accepts `horizon`, `source` and `mode`; the
+  default mode is `executable`. The `lab_stats` task summarizes gate counts for the mode
+  just run, preferring executable when the backtest ran both modes. The pipeline's `cli`
+  field stays `vnstratlab backtest --all`.
 
 #### Acceptance criteria
 

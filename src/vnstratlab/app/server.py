@@ -301,15 +301,19 @@ def create_app(
         }
 
     @app.get("/api/lab/stats", response_model=None)
-    def lab_stats(horizon: str | None = None, source: str | None = None) -> Any:
+    def lab_stats(
+        horizon: str | None = None, source: str | None = None, mode: str = "executable"
+    ) -> Any:
         import duckdb
 
         from vnstratlab.lab.stats import HORIZONS, STATS_COLUMNS, add_gate_columns
-        from vnstratlab.lab.store import LabStore
+        from vnstratlab.lab.store import MODES, LabStore
         from vnstratlab.lab.walkforward import SEGMENT_LABELS, data_label
 
         if horizon is not None and horizon not in HORIZONS:
             return _error(422, "bad_horizon", horizon=horizon, available=list(HORIZONS))
+        if mode not in MODES:
+            return _error(422, "bad_mode", mode=mode, available=list(MODES))
         try:
             cfg = load_config(paths.home)
         except ConfigError as exc:
@@ -319,7 +323,7 @@ def create_app(
         if paths.lab_db.is_file():
             try:
                 with LabStore(paths.lab_db, read_only=True) as lab:
-                    frame = lab.trial_stats_rows(source=name, horizon=horizon)
+                    frame = lab.trial_stats_rows(source=name, horizon=horizon, mode=mode)
             except duckdb.Error as exc:  # the lab store is being written
                 return _error(409, "lab_store_busy", message=str(exc))
         if frame is None or frame.empty:
@@ -333,6 +337,7 @@ def create_app(
             ]
         return {
             "source": name,
+            "mode": mode,
             "synthetic": name == "synthetic",
             "label": data_label(name),
             "segments": SEGMENT_LABELS,
