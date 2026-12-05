@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796452727594,
+  "lastUpdate": 1796453355954,
   "repoUrl": "https://github.com/lephucchi/vnstratlab",
   "entries": {
     "vnstratlab": [
@@ -2205,6 +2205,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00018737031623099583",
             "extra": "mean: 16.27913679999864 msec\nrounds: 15"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "phucchi12112004@gmail.com",
+            "name": "Lê Phúc Chí",
+            "username": "lephucchi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7287b81c8eb09af60cf7196a4f166c95c8e9dc36",
+          "message": "fix(lab): report median-rank PBO splits and document DSR variance (#106)\n\nCo-authored-by: Le Phuc Chi <lephucchi@users.noreply.github.com>",
+          "timestamp": "2026-12-05T13:48:29+07:00",
+          "tree_id": "2d6f2421b4f1a91b67938e6b7353c8dfcb6512c1",
+          "url": "https://github.com/lephucchi/vnstratlab/commit/7287b81c8eb09af60cf7196a4f166c95c8e9dc36"
+        },
+        "date": 1796453355389,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_bench_features.py::test_bench_compute_features_15_tickers_3000_sessions",
+            "value": 2.648685763178947,
+            "unit": "iter/sec",
+            "range": "stddev: 0.015301833755319533",
+            "extra": "mean: 377.54572999999897 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/test_bench_smoke.py::test_bench_cli_help",
+            "value": 61.23163090363291,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00028265900638215077",
+            "extra": "mean: 16.33142846666639 msec\nrounds: 15"
           }
         ]
       }
