@@ -1,6 +1,6 @@
 import { html } from './ui.mjs';
 
-const key = 'engine-selection.json';
+const engineReportKey = 'engine-selection.json';
 const horizons = { short: 'Ngắn hạn', medium: 'Trung hạn', long: 'Dài hạn' };
 const reasons = {
   'no trials passed gate 1': 'Chưa trial nào qua Gate 1 (DSR, PBO và số kỳ tối thiểu).',
@@ -44,7 +44,7 @@ function card(row) {
 }
 
 export async function signalPage(env, headers) {
-  const object = await env.PORTFOLIO.get(key);
+  const object = await env.PORTFOLIO.get(engineReportKey);
   if (object?.size > 32_768) throw new Error('Oversized engine report');
   const candidate = object ? await object.json() : null;
   const report = valid(candidate) ? candidate : null;
