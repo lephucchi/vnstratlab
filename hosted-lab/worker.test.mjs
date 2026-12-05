@@ -1,10 +1,47 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from './worker.mjs';
+import { signalPage } from './signals.mjs';
 
 const email = 'owner@example.com';
 const ctx = { access: { getIdentity: async () => ({ email }) } };
 const request = new Request('https://lab.example.com/');
+
+test('shows engine selections and preserves benchmark fallbacks for each horizon', async () => {
+  const summary = {
+    kind: 'vnstratlab_engine_selection', version: 1, mode: 'executable', source: 'fixture',
+    market_through: '2025-03-12', asof: '2025-03-13', tickers: ['AAA','BBB'],
+    selections: ['short', 'medium', 'long'].map(horizon => ({
+      horizon, status: 'hold_benchmark', strategies: [], benchmark_weight: 1.0,
+      reason: 'no trials passed gate 1', trial_count: 4, gate1_count: 0, forward_periods: 0,
+    })),
+  };
+  Object.assign(summary.selections[1], {
+    status: 'selected', benchmark_weight: 0.3, gate1_count: 2,
+    strategies: [{ strategy_id: 'S08_momentum', weight: 0.4 }, { strategy_id: 'S15_sector_trend', weight: 0.3 }],
+  });
+  const env = { PORTFOLIO: { get: async (key) => {
+    assert.equal(key, 'engine-selection.json');
+    return { size: 200, json: async () => summary };
+  } } };
+  const result = await signalPage(env, {});
+  const page = await result.text();
+  assert.match(page, /Ngắn hạn.*Giữ benchmark S17/);
+  assert.match(page, /Trung hạn.*S08_momentum/);
+  assert.match(page, /Dài hạn.*Giữ benchmark S17/);
+  assert.match(page, /S15_sector_trend/);
+  assert.match(page, /0\/4 trial qua Gate 1/);
+  assert.match(page, /Chưa có kỳ kiểm chứng sau khi đăng ký trial/);
+});
+
+test('does not render a legacy non-engine signal as a strategy selection', async () => {
+  const env = { PORTFOLIO: { get: async () => ({ size: 200, json: async () => ({
+    session: '2025-03-12', signals: [{ signal: 'add' }],
+  }) }) } };
+  const page = await (await signalPage(env, {})).text();
+  assert.match(page, /Chưa có kết quả chọn chiến lược từ engine/);
+  assert.doesNotMatch(page, /Cân nhắc mua thêm/);
+});
 
 test('denies requests without the verified owner identity before reading R2', async () => {
   const env = { OWNER_EMAIL: email, LAB: { get: () => assert.fail('unexpected R2 read') } };
