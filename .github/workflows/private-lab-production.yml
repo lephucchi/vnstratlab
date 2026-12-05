@@ -12,7 +12,35 @@ permissions:
 jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' || vars.LAB_PILOT_ENABLED == 'true'
-    # Pin both the workflow and the engine to the same reviewed revision.
-    uses: lephucchi/vnstratlab/.github/workflows/private-lab.yml@52fbc7629bca3443b2d1f9f7dd3fdf8549fea6c0
-    with:
-      engine_ref: 52fbc7629bca3443b2d1f9f7dd3fdf8549fea6c0
+    environment: private-lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: private-lab-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Engine validated in PR #108.
+          ref: 52fbc7629bca3443b2d1f9f7dd3fdf8549fea6c0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: python tools/build_private_lab.py --output "$RUNNER_TEMP/lab.json"
+      - name: Verify the private R2 upload
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?Set the bucket access key on the private-lab environment}"
+          : "${AWS_SECRET_ACCESS_KEY:?Set the bucket secret key on the private-lab environment}"
+          : "${R2_ENDPOINT:?Set the R2 account endpoint on the private-lab environment}"
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp "$RUNNER_TEMP/lab.json" \
+            s3://vnstratlab/private-lab/latest.json --content-type application/json --only-show-errors
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp s3://vnstratlab/private-lab/latest.json \
+            "$RUNNER_TEMP/lab-readback.json" --only-show-errors
+          cmp "$RUNNER_TEMP/lab.json" "$RUNNER_TEMP/lab-readback.json"
