@@ -1,5 +1,5 @@
 import { portfolioPage } from './portfolio.mjs';
-import { scheduledSignals, signalPage } from './signals.mjs';
+import { signalPage } from './signals.mjs';
 import { html, vnd } from './ui.mjs';
 
 const headers = {
@@ -21,7 +21,7 @@ body{font:16px/1.6 system-ui,sans-serif;background:#f4f5ef;color:#15201b;margin:
 h1{font-size:clamp(2rem,7vw,4rem);line-height:1.05;margin-bottom:.75rem}h2{font-size:1.25rem;margin-top:2rem}
 a{color:#355e47}.flag{border-left:4px solid #8e6736;padding:.5rem 1rem;background:#f4ebda}
 .scroll{overflow:auto}table{width:100%;border-collapse:collapse;background:#fff;white-space:nowrap}th,td{padding:.6rem 1rem;text-align:left;border-bottom:1px solid #e0e4db}
-</style><main><nav aria-label="Lab"><a href="https://lephucchi.github.io/vnstratlab/">Trang giới thiệu</a> · <a href="/portfolio">Danh mục của tôi</a> · <a href="/signals">Tín hiệu CII và REE</a></nav><h1>Lab riêng</h1>
+</style><main><nav aria-label="Lab"><a href="https://lephucchi.github.io/vnstratlab/">Trang giới thiệu</a> · <a href="/portfolio">Danh mục của tôi</a> · <a href="/signals">Chiến lược theo khung</a></nav><h1>Lab riêng</h1>
 <p class="flag">Dữ liệu giả lập. Kết quả danh mục bên dưới là mô phỏng benchmark S17.</p>
 <p>Mốc cập nhật ${html(snapshot.through)} · ${html(snapshot.trials)} trial đã chạy</p>
 <h2>Danh mục giả lập</h2><div class="scroll"><table><thead><tr><th>Khung</th><th>Phiên</th><th>Tổng vốn</th><th>Tiền khả dụng</th><th>Giá trị vị thế</th></tr></thead><tbody>${books}</tbody></table></div>
@@ -67,5 +67,4 @@ export default {
       return new Response('Không tải được dữ liệu Lab.', { status: 503, headers });
     }
   },
-  scheduled: scheduledSignals,
 };

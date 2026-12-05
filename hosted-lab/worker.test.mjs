@@ -1,43 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from './worker.mjs';
-import { assessDchart, scheduledSignals, signalPage } from './signals.mjs';
+import { signalPage } from './signals.mjs';
 
 const email = 'owner@example.com';
 const ctx = { access: { getIdentity: async () => ({ email }) } };
 const request = new Request('https://lab.example.com/');
 
-function signalBars(close, volume) {
-  const start = Date.UTC(2025, 1, 20) / 1000;
-  return {
-    s: 'ok', t: Array.from({ length: 21 }, (_, i) => start + i * 86_400),
-    c: [...Array(20).fill(10), close], v: [...Array(20).fill(1000), volume],
+test('shows engine selections and preserves benchmark fallbacks for each horizon', async () => {
+  const summary = {
+    kind: 'vnstratlab_engine_selection', version: 1, mode: 'executable', source: 'fixture',
+    market_through: '2025-03-12', asof: '2025-03-13', tickers: ['AAA','BBB'],
+    selections: ['short', 'medium', 'long'].map(horizon => ({
+      horizon, status: 'hold_benchmark', strategies: [], benchmark_weight: 1.0,
+      reason: 'no trials passed gate 1', trial_count: 4, gate1_count: 0, forward_periods: 0,
+    })),
   };
-}
-
-test('requires volume confirmation and excludes the decision bar from both ranges', () => {
-  const date = '2025-03-12';
-  assert.equal(assessDchart('CII', signalBars(10.5, 1500), date).reason, 'unconfirmed_up');
-  assert.equal(assessDchart('CII', signalBars(10.5, 1501), date).signal, 'add');
-  assert.equal(assessDchart('REE', signalBars(9.5, 1501), date).signal, 'trim');
-  const inside = assessDchart('REE', signalBars(10, 2000), date);
-  assert.equal(inside.signal, 'hold');
-  assert.equal(inside.upper, 10_000);
-  assert.throws(() => assessDchart('REE', signalBars(9, 2000), date), /discontinuity/);
-  assert.throws(() => assessDchart('REE', signalBars(10, 2000), '2025-03-13'), /incomplete/);
+  Object.assign(summary.selections[1], {
+    status: 'selected', benchmark_weight: 0.3, gate1_count: 2,
+    strategies: [{ strategy_id: 'S08_momentum', weight: 0.4 }, { strategy_id: 'S15_sector_trend', weight: 0.3 }],
+  });
+  const env = { PORTFOLIO: { get: async (key) => {
+    assert.equal(key, 'engine-selection.json');
+    return { size: 200, json: async () => summary };
+  } } };
+  const result = await signalPage(env, {});
+  const page = await result.text();
+  assert.match(page, /Ngắn hạn.*Giữ benchmark S17/);
+  assert.match(page, /Trung hạn.*S08_momentum/);
+  assert.match(page, /Dài hạn.*Giữ benchmark S17/);
+  assert.match(page, /S15_sector_trend/);
+  assert.match(page, /0\/4 trial qua Gate 1/);
+  assert.match(page, /Chưa có kỳ kiểm chứng sau khi đăng ký trial/);
 });
 
-test('hides the current action for stale signals and leaves the timer inert by default', async () => {
-  await scheduledSignals({ scheduledTime: Date.UTC(2025, 2, 12, 9) }, {});
-  const signal = assessDchart('CII', signalBars(10.5, 2000), '2025-03-12');
+test('does not render a legacy non-engine signal as a strategy selection', async () => {
   const env = { PORTFOLIO: { get: async () => ({ size: 200, json: async () => ({
-    session: '2025-03-12', source: 'Fixture', signals: [signal],
+    session: '2025-03-12', signals: [{ signal: 'add' }],
   }) }) } };
-  const active = await signalPage(env, {}, Date.UTC(2025, 2, 13, 8, 59));
-  assert.match(await active.text(), /Cân nhắc mua thêm/);
-  const stale = await signalPage(env, {}, Date.UTC(2025, 2, 13, 9));
-  const page = await stale.text();
-  assert.match(page, /Chờ phiên mới/);
+  const page = await (await signalPage(env, {})).text();
+  assert.match(page, /Chưa có kết quả chọn chiến lược từ engine/);
   assert.doesNotMatch(page, /Cân nhắc mua thêm/);
 });
 
