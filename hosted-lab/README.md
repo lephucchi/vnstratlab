@@ -7,8 +7,9 @@ The public GitHub Pages intro can link to the protected Worker URL once it has b
   `OWNER_EMAIL` as a Worker secret. Keep the R2 bucket private and use the in-process `LAB` binding.
 - Set up the `private-lab` Actions environment with bucket-scoped `R2_ACCESS_KEY_ID` and
   `R2_SECRET_ACCESS_KEY` secrets, plus `R2_ENDPOINT` containing only the account endpoint
-  (no `/vnstratlab` suffix). Restrict deployments to the default branch. From that branch, run
-  `workflow_dispatch` to verify the upload and byte-for-byte readback. Confirm the protected
+  (no `/vnstratlab` suffix). Restrict deployments to the default branch. The production workflow
+  on that branch calls the snapshot workflow at a pinned engine revision. Dispatch the production
+  workflow to verify the upload and byte-for-byte readback. Confirm the protected
   Worker displays that snapshot, then set the repository variable `LAB_PILOT_ENABLED` to `true`
   to activate the 16:00 Vietnam schedule.
 - The runner uses a fresh temporary synthetic store every time and replaces only

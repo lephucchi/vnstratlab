@@ -6,10 +6,12 @@ on:
       - ".github/workflows/private-lab.yml"
       - "hosted-lab/**"
       - "tools/build_private_lab.py"
-  workflow_dispatch:
-  schedule:
-    - cron: "0 16 * * *"
-      timezone: Asia/Ho_Chi_Minh
+  workflow_call:
+    inputs:
+      engine_ref:
+        description: Immutable validated revision containing the snapshot builder
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -36,15 +38,15 @@ jobs:
       - run: python tools/build_private_lab.py --through 2025-01-10 --output "$RUNNER_TEMP/lab.json"
 
   snapshot:
-    if: >-
-      github.ref_name == github.event.repository.default_branch &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'schedule' && vars.LAB_PILOT_ENABLED == 'true'))
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: private-lab
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.engine_ref }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -57,6 +59,8 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           AWS_DEFAULT_REGION: auto
         run: |
+          : "${AWS_ACCESS_KEY_ID:?Set the bucket access key on the private-lab environment}"
+          : "${AWS_SECRET_ACCESS_KEY:?Set the bucket secret key on the private-lab environment}"
           : "${R2_ENDPOINT:?Set the R2 account endpoint on the private-lab environment}"
           aws --endpoint-url "$R2_ENDPOINT" s3 cp "$RUNNER_TEMP/lab.json" \
             s3://vnstratlab/private-lab/latest.json --content-type application/json --only-show-errors
