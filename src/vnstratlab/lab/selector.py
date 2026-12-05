@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from vnstratlab.config.models import AppConfig, Horizon, WeightSettings
     from vnstratlab.paths import AppPaths
 
+_ZERO_STD = 1e-12
+
 
 @dataclass(frozen=True)
 class Selection:
@@ -83,6 +85,21 @@ def _hedge(returns: pd.DataFrame, settings: WeightSettings) -> dict[str, float]:
     return {tid: float(weight) for tid, weight in zip(ids, weights, strict=True)}
 
 
+def _mcs_candidates(excess: pd.DataFrame) -> pd.DataFrame:
+    """Collapse zero-variance pairwise differences before MCS studentizes the losses.
+
+    A constant positive return advantage dominates deterministically. Identical profiles
+    share a representative (lowest trial ID), so duplicates cannot multiply allocation caps.
+    """
+    retained: list[str] = []
+    ranked = excess.mean().sort_values(ascending=False, kind="stable")
+    for trial in ranked.index:
+        tid = str(trial)
+        if not any((excess[tid] - excess[other]).std() <= _ZERO_STD for other in retained):
+            retained.append(tid)
+    return excess[retained].sort_index(axis=1)
+
+
 def select(
     oos: pd.DataFrame,
     benchmark: pd.Series,
@@ -123,7 +140,7 @@ def select(
     excess = candidate.sub(reference, axis=0)
     enough = excess.count() >= minimum
     excess = excess.loc[:, enough].dropna()
-    excess = excess.loc[:, excess.std() > 1e-12]
+    excess = excess.loc[:, excess.std() > _ZERO_STD]
     if len(excess) < minimum or excess.empty:
         return Selection(asof, gate1_passed=passed, reason="insufficient varying common returns")
 
@@ -145,11 +162,12 @@ def select(
             reason="SPA did not establish an edge over S17",
         )
 
-    if excess.shape[1] == 1:
-        members = tuple(str(tid) for tid in excess)
+    mcs_excess = _mcs_candidates(excess)
+    if mcs_excess.shape[1] == 1:
+        members = tuple(str(tid) for tid in mcs_excess)
     else:
         mcs = MCS(
-            -excess,
+            -mcs_excess,
             size=cfg.lab.mcs_alpha,
             method="max",
             reps=gate2.bootstrap_reps,

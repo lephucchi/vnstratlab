@@ -74,6 +74,45 @@ def test_spa_falls_back_when_no_candidate_beats_benchmark(tmp_path: Path) -> Non
     assert got.spa_pvalue > cfg.lab.gate2.spa_alpha
 
 
+@pytest.mark.parametrize("include_weak", [True, False])
+def test_mcs_caps_identical_dominant_trials_as_one_model(
+    tmp_path: Path, include_weak: bool
+) -> None:
+    cfg = load_config(tmp_path)
+    models, bench = sample()
+    candidates = models[["edge", "weak"]] if include_weak else models[["edge"]]
+    candidates = candidates.assign(copy=candidates["edge"])
+    got = select(
+        candidates,
+        bench,
+        asof=date(2021, 9, 3),
+        horizon="short",
+        cfg=cfg,
+        gate1_passed=list(candidates),
+    )
+    assert got.status == "selected"
+    assert set(got.gate1_passed) == set(candidates)
+    assert got.mcs_members == ("copy",)
+    assert got.weights == {"copy": cfg.lab.weights["short"].max_weight}
+    assert got.benchmark_weight == pytest.approx(0.6)
+
+
+def test_mcs_keeps_the_higher_return_when_profiles_have_a_constant_gap(tmp_path: Path) -> None:
+    cfg = load_config(tmp_path)
+    models, bench = sample()
+    candidates = models[["edge", "weak"]].assign(stronger=models["edge"] + 0.01)
+    got = select(
+        candidates,
+        bench,
+        asof=date(2021, 9, 3),
+        horizon="short",
+        cfg=cfg,
+        gate1_passed=list(candidates),
+    )
+    assert got.status == "selected"
+    assert got.mcs_members == ("stronger",)
+
+
 def test_fallback_evidence_is_appended_and_dry_run_does_not_write(tmp_path: Path) -> None:
     cfg = load_config(tmp_path)
     paths = get_paths(tmp_path)
