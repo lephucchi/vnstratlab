@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
+from contextlib import nullcontext
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -102,6 +103,34 @@ def test_switching_evidence_uses_paired_one_sided_blocks() -> None:
     months = pd.date_range("2016-01-31", periods=27, freq="ME")
     assert meta_backtest._independent_annual_outcomes([dt.date() for dt in months]) == 2
     assert meta_backtest._independent_annual_outcomes([dt.date() for dt in months.delete(11)]) == 1
+
+
+def test_unrunnable_trials_cannot_extend_the_evidence_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dates = pd.date_range("2020-01-03", periods=4, freq="W-FRI")
+    returns = pd.DataFrame({"valid": [None, None, None, 0.01], "stale": 0.03}, index=dates)
+    records = [
+        SimpleNamespace(trial_id=trial_id, registered_at=datetime(2020, 1, 1, tzinfo=UTC))
+        for trial_id in returns
+    ]
+    monkeypatch.setattr(
+        meta_backtest, "load_selection_inputs", lambda *_, **__: SimpleNamespace(returns=returns)
+    )
+    monkeypatch.setattr(
+        meta_backtest,
+        "LabStore",
+        lambda *_, **__: nullcontext(SimpleNamespace(list=lambda: records)),
+    )
+    monkeypatch.setattr(
+        meta_backtest,
+        "rebuild_trial",
+        lambda record: (object(), "short") if record.trial_id == "valid" else "stale code hash",
+    )
+    with pytest.raises(meta_backtest.MetaBacktestError, match="periods after registration"):
+        meta_backtest.run_meta_backtest(
+            load_config(tmp_path), get_paths(tmp_path), "synthetic", "short"
+        )
 
 
 def test_synthetic_cli_replay_writes_three_reports(

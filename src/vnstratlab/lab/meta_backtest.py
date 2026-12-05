@@ -191,11 +191,18 @@ def run_meta_backtest(
     with LabStore(paths.lab_db, read_only=True) as registry:
         records = [rec for rec in registry.list() if rec.trial_id in history.returns]
     registered_dates = {rec.trial_id: rec.registered_at.astimezone(VN_TZ).date() for rec in records}
-    available = history.returns.copy()
+    runnable = {}
+    for record in records:
+        strategy = rebuild_trial(record)
+        if not isinstance(strategy, str):
+            runnable[record.trial_id] = strategy[0]
+    if not runnable:
+        raise MetaBacktestError("no registered trial can be replayed for this horizon")
+    available = history.returns.loc[:, list(runnable)].copy()
     if not retrospective:
         ends = pd.to_datetime(available.index)
-        for trial_id, registered in registered_dates.items():
-            available.loc[ends <= pd.Timestamp(registered), trial_id] = np.nan
+        for trial_id in runnable:
+            available.loc[ends <= pd.Timestamp(registered_dates[trial_id]), trial_id] = np.nan
     available = available.dropna(how="all")
     if len(available) < 2:
         raise MetaBacktestError("need at least two executable trial periods after registration")
@@ -212,14 +219,12 @@ def run_meta_backtest(
     trial_targets: dict[str, dict[date, pd.Series]] = {}
     histories = history.returns.copy()
     historical = history.historical.copy()
-    for record in records:
-        strategy = rebuild_trial(record)
-        if isinstance(strategy, str):
-            histories[record.trial_id] = np.nan
-            historical[record.trial_id] = np.nan
-            continue
+    for trial_id in histories.columns.difference(list(runnable)):
+        histories[trial_id] = np.nan
+        historical[trial_id] = np.nan
+    for trial_id, strategy in runnable.items():
         targets = decision_targets(
-            strategy[0],
+            strategy,
             horizon,
             inputs.features,
             inputs.feature_dates,
@@ -229,9 +234,7 @@ def run_meta_backtest(
             inputs.start,
             inputs.end,
         )
-        trial_targets[record.trial_id] = {day: targets[day] for day in days}
-    if not trial_targets:
-        raise MetaBacktestError("no registered trial can be replayed for this horizon")
+        trial_targets[trial_id] = {day: targets[day] for day in days}
     if not retrospective and all(registered_dates[tid] >= days[-2] for tid in trial_targets):
         raise MetaBacktestError("no trial was registered before a decision with a complete outcome")
 
