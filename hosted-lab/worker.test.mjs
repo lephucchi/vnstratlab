@@ -43,13 +43,23 @@ test('rejects writes, unknown routes and oversized or real snapshots', async () 
 });
 
 const portfolioUrl = 'https://lab.example.com/portfolio';
-const exampleRows = ['HOSE,AAA,1000,5000,1000', 'HNX,BBB,100,4500,', 'UPCOM,CCC,200,6500,10000'].join('\n');
+const exampleRows = [
+  { ticker: 'AAA', market: 'HOSE', boughtOn: '2025-01-02', cost: '4000000', shares: '1000', mark: '5000', target: '5000', volume: '1000' },
+  { ticker: 'BBB', market: 'HNX', shares: '100', mark: '4500', reviewBelow: '5000' },
+  { ticker: 'CCC', market: 'UPCOM', shares: '200', mark: '6500', volume: '10000' },
+];
 
-function submit(action, values = {}, origin = 'https://lab.example.com') {
+function submit(action, values = {}, origin = 'https://lab.example.com', rows = exampleRows) {
+  const body = new URLSearchParams({ action, format: 'holdings', cash: '1000000', percent: '10', ...values });
+  for (const row of rows) {
+    for (const field of ['ticker', 'market', 'boughtOn', 'cost', 'shares', 'mark', 'reviewBelow', 'target', 'volume']) {
+      body.append(field, row[field] ?? '');
+    }
+  }
   return new Request(portfolioUrl, {
     method: 'POST',
     headers: { Origin: origin },
-    body: new URLSearchParams({ action, cash: '1000000', percent: '10', rows: exampleRows, ...values }),
+    body,
   });
 }
 
@@ -63,9 +73,12 @@ test('previews values and liquidity for all three markets without writing', asyn
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   const body = await response.text();
   assert.match(body, /7\.750\.000/);
-  assert.match(body, /AAA<\/th><td>HOSE<\/td><td>1\.000<\/td><td>5\.000\.000[^<]+<\/td><td>10<\/td>/);
-  assert.match(body, /BBB<\/th><td>HNX.*Thiếu dữ liệu/);
-  assert.match(body, /CCC<\/th><td>UPCoM/);
+  assert.match(body, /02\/01\/2025/);
+  assert.match(body, /\+1\.000\.000[^<]+\+25/);
+  assert.match(body, /Thanh khoản ước tính: 10 phiên/);
+  assert.match(body, /Đạt mốc mục tiêu/);
+  assert.match(body, /Chạm ngưỡng xem lại vị thế/);
+  assert.match(body, /CCC <small>UPCoM/);
 });
 
 test('denies other origins and invalid portfolios before writing', async () => {
@@ -78,10 +91,30 @@ test('denies other origins and invalid portfolios before writing', async () => {
   };
   assert.equal((await worker.fetch(new Request(portfolioUrl), env, {})).status, 403);
   assert.equal((await worker.fetch(submit('save', {}, 'https://elsewhere.example.com'), env, ctx)).status, 403);
-  assert.equal((await worker.fetch(submit('save', { rows: 'HOSE,AAA,1,500,1\nHOSE,AAA,2,500,2' }), env, ctx)).status, 400);
+  assert.equal((await worker.fetch(submit('save', {}, 'https://lab.example.com', [{ ...exampleRows[0], boughtOn: '2025-02-30' }]), env, ctx)).status, 400);
   assert.equal((await worker.fetch(submit('save', { percent: '101' }), env, ctx)).status, 400);
-  assert.equal((await worker.fetch(submit('save', { rows: 'x'.repeat(35_000) }), env, ctx)).status, 400);
+  assert.equal((await worker.fetch(submit('save', { rows: 'x'.repeat(70_000) }), env, ctx)).status, 400);
+  assert.equal((await worker.fetch(submit('save', { rows: 'HOSE,AAA,1,500,1' }), env, ctx)).status, 400);
   assert.equal((await worker.fetch(submit('save', { etag: '*' }), env, ctx)).status, 400);
+});
+
+test('preserves old holdings and supports a purchase with amount and date before pricing', async () => {
+  const env = {
+    OWNER_EMAIL: email,
+    PORTFOLIO: { get: async () => ({ size: 150, httpEtag: '"legacy"', json: async () => ({
+      cash: 42, participation: 1000, positions: [{ ticker: 'AAA', market: 'HOSE', shares: 100, mark: 5000, volume: null }],
+    }) }) },
+  };
+  const previous = await worker.fetch(new Request(portfolioUrl), env, ctx);
+  assert.match(await previous.text(), /<dd>500\.000[^<]+<\/dd>/);
+  const unpriced = { ticker: 'AAA', market: 'HOSE', boughtOn: '2025-10-02', cost: '900000' };
+  const preview = await worker.fetch(submit('preview', {}, 'https://lab.example.com', [unpriced, unpriced]), env, ctx);
+  const content = await preview.text();
+  assert.match(content, /1\.800\.000/);
+  assert.match(content, /Cập nhật giá hiện tại/);
+  assert.match(content, /Tài sản đã định giá/);
+  const add = await worker.fetch(submit('add', {}, 'https://lab.example.com', [unpriced]), env, ctx);
+  assert.match(await add.text(), /Khoản 2/);
 });
 
 test('saves to the portfolio bucket with conditional writes and rejects conflicting edits', async () => {

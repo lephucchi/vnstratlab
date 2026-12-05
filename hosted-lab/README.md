@@ -18,9 +18,10 @@ The public GitHub Pages intro can link to the protected Worker URL once it has b
   snapshot cutoff. The runner only publishes synthetic results.
 - Create a separate private Standard R2 bucket named `vnstratlab-portfolios`, bound as
   `PORTFOLIO`. The GitHub Actions token only accesses the synthetic snapshot bucket.
-  The owner can preview or save one manual portfolio containing cash, positions, VND prices
-  and average daily share volumes. The liquidity view divides holdings by the assumed
-  per-session volume at the owner's participation rate. Missing volume stays unknown.
+  The owner can record remaining cash and separate purchase lots with trade date and total
+  cost. Current price and quantity enable valuation and unrealized P&L. Optional price levels
+  drive follow-up labels and optional volumes enable a liquidity estimate. Existing portfolio
+  quantities and marks load without inventing missing purchase dates or costs.
 - Manual holdings accept HOSE, HNX and UPCoM symbols, including non-bank equities. Inputs are
   supplied by the owner. Automatic market coverage needs a licensed source with historical
   listings, prices, volumes and actions plus execution rules for each supported exchange.

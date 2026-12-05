@@ -1,52 +1,64 @@
 import { html, vnd } from './ui.mjs';
 
 const key = 'portfolio.json';
-const markets = new Set(['HOSE', 'HNX', 'UPCOM']);
-const maxBytes = 32_768;
+const markets = ['HOSE', 'HNX', 'UPCOM'];
+const names = ['ticker', 'market', 'boughtOn', 'cost', 'shares', 'mark', 'reviewBelow', 'target', 'volume'];
+const blank = Object.fromEntries(names.map((name) => [name, name === 'market' ? 'HOSE' : '']));
 const empty = { cash: 0, participation: 1000, positions: [] };
-const layout = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+const maxRows = 200;
+const maxBytes = 64 * 1024;
+const moneyLimit = 1_000_000_000_000;
+class InputError extends Error {}
 
-function integer(value, max, label, row) {
+function integer(value, max, label, minimum = 0) {
   const number = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number > max) {
-    throw new InputError(`${row ? `Dòng ${row}: ` : ''}${label} phải là số nguyên từ 0 đến ${max.toLocaleString('vi-VN')}.`);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number > max || number < minimum) {
+    throw new InputError(`${label} phải là số nguyên từ ${minimum} đến ${max.toLocaleString('vi-VN')}.`);
   }
   return number;
 }
 
-class InputError extends Error {}
-
-function positionsFrom(text) {
-  const rows = text.split(/\r?\n/).filter((line) => line.trim());
-  if (rows.length > 200) throw new InputError('Nhập tối đa 200 vị thế.');
-  const seen = new Set();
-  return rows.map((line, index) => {
-    const row = index + 1;
-    const fields = line.split(/[;,\t]/).map((value) => value.trim());
-    const [market, ticker, shares, mark, volume] = fields.map((value) => value.toUpperCase());
-    if (fields.length !== 5 || !markets.has(market) || !/^[A-Z0-9]{3,10}$/.test(ticker)) {
-      throw new InputError(`Dòng ${row}: dùng định dạng sàn, mã, số lượng, giá VND, khối lượng bình quân.`);
-    }
-    const symbol = `${market}:${ticker}`;
-    if (seen.has(symbol)) throw new InputError(`Dòng ${row}: mã ${symbol} đã được nhập.`);
-    seen.add(symbol);
-    const quantity = integer(shares, 100_000_000, 'Số lượng', row);
-    const price = integer(mark, 10_000_000, 'Giá VND', row);
-    if (!quantity || !price) throw new InputError(`Dòng ${row}: số lượng và giá phải lớn hơn 0.`);
-    return { market, ticker, shares: quantity, mark: price, volume: volume ? integer(volume, 10_000_000_000, 'Khối lượng bình quân', row) : null };
-  });
-}
-
 function parsePortfolio(fields) {
   const cash = integer(fields.cash, 1_000_000_000_000_000, 'Tiền mặt');
-  const percent = fields.percent.trim().replace(',', '.');
-  const participation = Math.round(Number(percent) * 100);
-  if (!/^\d{1,3}(\.\d{1,2})?$/.test(percent) || participation < 1 || participation > 10_000) {
-    throw new InputError('Tỷ lệ tham gia phải từ 0,01% đến 100%.');
+  const rate = fields.percent.trim().replace(',', '.');
+  const participation = Math.round(Number(rate) * 100);
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(rate) || participation < 1 || participation > 10_000) {
+    throw new InputError('Tỷ lệ tham gia thanh khoản phải từ 0,01% đến 100%.');
   }
-  const positions = positionsFrom(fields.rows);
-  const equity = positions.reduce((total, entry) => total + entry.shares * entry.mark, cash);
-  if (!Number.isSafeInteger(equity)) throw new InputError('Tổng giá trị vượt giới hạn tính toán.');
+  const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+  const positions = fields.rows.flatMap((record, index) => {
+    if (names.every((name) => name === 'market' || !record[name].trim())) return [];
+    const label = `Khoản ${index + 1}`;
+    const ticker = record.ticker.trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,10}$/.test(ticker) || !markets.includes(record.market)) {
+      throw new InputError(`${label}: hãy nhập mã cổ phiếu và chọn sàn.`);
+    }
+    const boughtOn = record.boughtOn || null;
+    if (boughtOn) {
+      const date = new Date(`${boughtOn}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(boughtOn) || !Number.isFinite(date.valueOf()) ||
+          date.toISOString().slice(0, 10) !== boughtOn || boughtOn > today) {
+        throw new InputError(`${label}: ngày mua phải là ngày hợp lệ và không sau hôm nay.`);
+      }
+    }
+    const optional = (name, max, fieldLabel, minimum = 1) => record[name].trim()
+      ? integer(record[name].trim(), max, `${label} · ${fieldLabel}`, minimum)
+      : null;
+    const reviewBelow = optional('reviewBelow', 10_000_000, 'Giá xem lại');
+    const target = optional('target', 10_000_000, 'Giá mục tiêu');
+    if (reviewBelow !== null && target !== null && reviewBelow >= target) {
+      throw new InputError(`${label}: giá xem lại phải thấp hơn giá mục tiêu.`);
+    }
+    return [{
+      ticker, market: record.market, boughtOn, reviewBelow, target,
+      cost: optional('cost', moneyLimit, 'Số tiền đã mua', 0),
+      shares: optional('shares', 100_000_000, 'Số cổ phiếu'),
+      mark: optional('mark', 10_000_000, 'Giá hiện tại'),
+      volume: optional('volume', 10_000_000_000, 'Khối lượng bình quân', 0),
+    }];
+  });
+  const total = positions.reduce((value, row) => value + (row.shares ?? 0) * (row.mark ?? 0), cash);
+  if (!Number.isSafeInteger(total)) throw new InputError('Tổng giá trị vượt giới hạn tính toán.');
   return { cash, participation, positions };
 }
 
@@ -54,8 +66,23 @@ function fieldsFrom(value, etag) {
   return {
     cash: String(value.cash),
     percent: String(value.participation / 100),
-    rows: value.positions.map(({ market, ticker, shares, mark, volume }) => [market, ticker, shares, mark, volume ?? ''].join(',')).join('\n'),
+    rows: value.positions.map((entry) => Object.fromEntries(names.map((name) => [name, String(entry[name] ?? '')]))),
     etag,
+  };
+}
+
+function readFields(params) {
+  const columns = names.map((name) => params.getAll(name));
+  if (columns[0].length > maxRows || !columns.every((column) => column.length === columns[0].length)) {
+    throw new InputError('Số khoản hoặc định dạng biểu mẫu không hợp lệ.');
+  }
+  // An older tab still displays the CSV editor. Reload it before replacing holdings.
+  if (params.has('rows') || params.get('format') !== 'holdings') {
+    throw new InputError('Trang đã được cập nhật. Hãy tải lại danh mục trước khi sửa.');
+  }
+  return {
+    cash: params.get('cash') ?? '', percent: params.get('percent') ?? '', etag: params.get('etag') ?? '',
+    rows: columns[0].map((_, i) => Object.fromEntries(names.map((name, j) => [name, columns[j][i]]))),
   };
 }
 
@@ -82,43 +109,91 @@ async function boundedForm(request) {
   }
 }
 
-function summary(portfolio) {
-  const rows = portfolio.positions.map((position) => {
-    const { market, ticker, shares, mark, volume } = position;
-    const daily = volume === null ? null : Math.floor(volume * portfolio.participation / 10_000);
-    const sessions = daily === null ? 'Thiếu dữ liệu' : (daily ? Math.ceil(shares / daily).toLocaleString('vi-VN') : 'Dưới 1 CP/phiên');
-    return `<tr><th scope="row">${html(ticker)}</th><td>${market === 'UPCOM' ? 'UPCoM' : market}</td><td>${shares.toLocaleString('vi-VN')}</td><td>${vnd.format(shares * mark)}</td><td>${sessions}</td></tr>`;
+function followUp({ mark, reviewBelow, target }) {
+  if (mark == null) return 'Cập nhật giá hiện tại';
+  if (reviewBelow != null && mark <= reviewBelow) return 'Chạm ngưỡng xem lại vị thế';
+  if (target != null && mark >= target) return 'Đạt mốc mục tiêu';
+  return 'Tiếp tục theo dõi';
+}
+
+function result({ cash, participation, positions }) {
+  if (!positions.length) {
+    return `<section class="summary"><h2>Tổng quan</h2><p>Tiền mặt <strong>${vnd.format(cash)}</strong></p><p>Thêm cổ phiếu đang giữ để theo dõi từng khoản.</p></section>`;
+  }
+  let value = 0, priced = 0, cost = 0, recorded = 0;
+  const cards = positions.map((row) => {
+    const current = row.shares != null && row.mark != null ? row.shares * row.mark : null;
+    if (current !== null) { value += current; priced += 1; }
+    if (row.cost != null) { cost += row.cost; recorded += 1; }
+    const profit = current !== null && row.cost != null ? current - row.cost : null;
+    const rate = profit !== null && row.cost > 0 ? new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' }).format(profit / row.cost) : '';
+    const daily = row.volume != null ? Math.floor(row.volume * participation / 10_000) : null;
+    const sessions = daily === null || row.shares == null ? '' :
+      (daily > 0 ? `Thanh khoản ước tính: ${Math.ceil(row.shares / daily)} phiên` : 'Thanh khoản ước tính dưới 1 CP/phiên');
+    return `<article class="card"><h3>${html(row.ticker)} <small>${row.market === 'UPCOM' ? 'UPCoM' : html(row.market)}</small></h3>
+<p class="signal">${followUp(row)}</p><dl class="metrics">
+<div><dt>Ngày mua</dt><dd>${row.boughtOn ? html(row.boughtOn.split('-').reverse().join('/')) : 'Chưa ghi'}</dd></div>
+<div><dt>Tiền đã mua</dt><dd>${row.cost != null ? vnd.format(row.cost) : 'Chưa ghi'}</dd></div>
+<div><dt>Giá trị hiện tại</dt><dd>${current !== null ? vnd.format(current) : 'Cần giá và số CP'}</dd></div>
+<div><dt>Lãi/lỗ chưa thực hiện</dt><dd>${profit !== null ? `${profit > 0 ? '+' : ''}${vnd.format(profit)} ${rate}` : 'Chưa đủ dữ liệu'}</dd></div></dl>
+${sessions ? `<p class="muted">${sessions}</p>` : ''}</article>`;
   }).join('');
-  const marketValue = portfolio.positions.reduce((total, row) => total + row.shares * row.mark, 0);
-  return `<section aria-labelledby="result"><h2 id="result">Kết quả tính thử</h2>
-<dl><div><dt>Tiền mặt</dt><dd>${vnd.format(portfolio.cash)}</dd></div><div><dt>Giá trị vị thế</dt><dd>${vnd.format(marketValue)}</dd></div><div><dt>Tổng giá trị</dt><dd>${vnd.format(portfolio.cash + marketValue)}</dd></div></dl>
-${rows ? `<div class="scroll"><table><thead><tr><th>Mã</th><th>Sàn</th><th>Số lượng</th><th>Giá trị</th><th>Số phiên ước tính</th></tr></thead><tbody>${rows}</tbody></table></div><p>Số phiên dựa trên khối lượng bạn nhập và tỷ lệ tham gia đã chọn.</p>` : ''}</section>`;
+  return `<section class="summary" id="result"><h2>Kết quả theo dõi</h2>
+<dl class="metrics"><div><dt>Tiền mặt</dt><dd>${vnd.format(cash)}</dd></div>
+<div><dt>Vốn đã ghi nhận</dt><dd>${vnd.format(cost)} <small>${recorded}/${positions.length} khoản</small></dd></div>
+<div><dt>${priced === positions.length ? 'Tổng tài sản' : 'Tài sản đã định giá'}</dt><dd>${vnd.format(cash + value)} <small>${priced}/${positions.length} khoản</small></dd></div></dl>
+<p class="muted">Trạng thái dựa trên giá và các mốc bạn nhập. Lãi/lỗ chưa tính cổ tức hoặc phí bán.</p>
+<div class="cards">${cards}</div></section>`;
+}
+
+function field(index, name, label, value, type = 'text', inputmode = '') {
+  const id = `holding-${index}-${name}`;
+  return `<div><label for="${id}">${label}</label><input id="${id}" name="${name}" type="${type}" ${inputmode ? `inputmode="${inputmode}"` : ''} value="${html(value)}"></div>`;
+}
+
+function holding(row, index) {
+  const extra = row.reviewBelow || row.target || row.volume;
+  return `<fieldset class="holding"><legend>Khoản ${index + 1}${row.ticker ? ` · ${html(row.ticker.toUpperCase())}` : ''}</legend>
+<div class="grid">${field(index, 'ticker', 'Mã cổ phiếu', row.ticker)}
+<div><label for="market-${index}">Sàn</label><select name="market" id="market-${index}">${markets.map((market) => `<option ${market === row.market ? 'selected' : ''} value="${market}">${market === 'UPCOM' ? 'UPCoM' : market}</option>`).join('')}</select></div>
+${field(index, 'boughtOn', 'Ngày mua', row.boughtOn, 'date')}
+${field(index, 'cost', 'Tiền đã mua (VND)', row.cost, 'text', 'numeric')}
+${field(index, 'shares', 'Số cổ phiếu đang giữ', row.shares, 'text', 'numeric')}
+${field(index, 'mark', 'Giá hiện tại mỗi CP (VND)', row.mark, 'text', 'numeric')}</div>
+<details ${extra ? 'open' : ''}><summary>Mốc theo dõi và thanh khoản</summary><div class="grid">
+${field(index, 'reviewBelow', 'Giá cần xem lại (VND/CP)', row.reviewBelow, 'text', 'numeric')}
+${field(index, 'target', 'Giá mục tiêu (VND/CP)', row.target, 'text', 'numeric')}
+${field(index, 'volume', 'Khối lượng bình quân (CP/phiên)', row.volume, 'text', 'numeric')}</div></details>
+<button class="subtle" name="action" value="remove:${index}" formnovalidate>Bỏ khoản này khỏi biểu mẫu</button></fieldset>`;
 }
 
 function render(fields, portfolio, notice = '', problem = '') {
-  return `<!doctype html><html lang="vi">${layout}
+  const rows = fields.rows.length ? fields.rows : [blank];
+  return `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Danh mục của tôi · vnstratlab</title><style>
-body{font:16px/1.6 system-ui,sans-serif;margin:0;background:#f4f5ef;color:#15201b}main{max-width:900px;margin:auto;padding:2rem 1rem}
-a{color:#355e47}h1{font-size:clamp(2rem,7vw,3.5rem);line-height:1.05}h2{font-size:1.3rem}
-section,form{background:#fff;border:1px solid #dbe2d9;border-radius:.65rem;padding:1rem;margin:1rem 0}
-.grid,dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:1rem}
-label{display:block;font-weight:650}textarea,input,button{font:inherit;box-sizing:border-box}
-textarea,input{width:100%;padding:.6rem;border:1px solid #78877f;border-radius:.3rem}
-textarea{resize:vertical;font:15px/1.5 ui-monospace,monospace}button{cursor:pointer;padding:.5rem .9rem;border:1px solid #355e47;border-radius:.3rem;background:#fff;color:#254535}
-button[value="save"]{background:#355e47;color:#fff}.buttons{display:flex;gap:.6rem;flex-wrap:wrap}.scroll{overflow:auto}
-table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:left;padding:.5rem;border-bottom:1px solid #dbe2d9}
-dd{margin:0;font-size:1.25rem;font-weight:700}[role="alert"]{color:#8b2522}[role="status"]{color:#254535}
+:root{color:#172720;background:#f3f6f3;font:16px/1.55 system-ui,sans-serif}body{margin:0}main{max-width:980px;margin:auto;padding:1.5rem 1rem 4rem}
+a{color:#305847}h1{font-size:clamp(2rem,7vw,3.6rem);line-height:1.08;margin:.5rem 0}h2{font-size:1.3rem;margin:.2rem 0 .8rem}h3{margin:0;font-size:1.08rem}
+p{margin:.6rem 0}.muted,small{color:#455b50}small{font-size:.8rem;font-weight:500}
+.summary,form{background:#fff;border:1px solid #d5e0d7;border-radius:1rem;padding:clamp(.9rem,3vw,1.4rem);margin:1rem 0}
+.grid,.metrics,.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem 1rem}
+.metrics{margin:.5rem 0}.card{border:1px solid #d5e0d7;border-radius:.55rem;padding:.8rem}.card .metrics{grid-template-columns:1fr 1fr}
+dd{margin:0;font-weight:650}dt{font-size:.88rem;color:#455b50}.signal{color:#244c39;background:#e7f2e9;display:inline-block;border-radius:.32rem;padding:.2rem .48rem;font-weight:650}
+.holding{margin:1rem 0;border:1px solid #cddbd1;border-radius:.65rem;padding:.75rem;min-width:0}legend,label{font-weight:650}
+label{display:block}input,select,button{font:inherit;box-sizing:border-box}input,select{width:100%;padding:.55rem;border:1px solid #72867b;border-radius:.35rem;background:#fff;color:inherit}
+summary,button{cursor:pointer}details{margin:.8rem 0}details[open]>summary{margin-bottom:.6rem}.buttons{display:flex;gap:.6rem;flex-wrap:wrap}
+button{padding:.48rem .75rem;border:1px solid #305847;border-radius:.35rem;background:#fff;color:#234333}button[value="save"]{background:#305847;color:#fff}
+.subtle{font-size:.88rem;border-color:#becdc3}[role="alert"]{color:#8b2522}[role="status"]{color:#254535}
 </style><main><a href="/">Kết quả Lab</a><h1>Danh mục của tôi</h1>
-<p>Nhập vị thế, giá và khối lượng bình quân để tính giá trị danh mục và số phiên cần thiết theo giả định thanh khoản của bạn.</p>
+<p>Ghi lại tiền mặt và cổ phiếu bạn đang nắm giữ. Mỗi lần mua có thể nhập thành một khoản riêng.</p>
 ${problem ? `<p role="alert">${html(problem)}</p>` : ''}${notice ? `<p role="status">${html(notice)}</p>` : ''}
+${portfolio ? result(portfolio) : ''}
 <form method="post" action="/portfolio">
-<input type="hidden" name="etag" value="${html(fields.etag)}"><div class="grid">
-<div><label for="cash">Tiền mặt (VND)</label><input id="cash" name="cash" inputmode="numeric" value="${html(fields.cash)}" required></div>
-<div><label for="percent">Tỷ lệ tham gia (%)</label><input id="percent" name="percent" inputmode="decimal" value="${html(fields.percent)}" required></div></div>
-<p><label for="rows">Vị thế</label><textarea id="rows" name="rows" rows="8" spellcheck="false" aria-describedby="format">${html(fields.rows)}</textarea></p>
-<p id="format">Mỗi dòng có 5 cột: sàn, mã, số lượng, giá VND, khối lượng bình quân mỗi phiên. Sàn nhận HOSE, HNX và UPCOM. Để trống cột cuối nếu chưa biết khối lượng.</p>
-<div class="buttons"><button name="action" value="preview">Tính thử</button><button name="action" value="save">Lưu vào Lab</button></div></form>
-${portfolio ? summary(portfolio) : ''}</main></html>`;
+<input type="hidden" name="format" value="holdings"><input type="hidden" name="etag" value="${html(fields.etag)}">
+<h2>Cập nhật tài sản</h2><label for="cash">Tiền mặt còn lại (VND)</label><input id="cash" name="cash" inputmode="numeric" value="${html(fields.cash)}" required>
+<p class="muted">Nhập mã, ngày mua và số tiền đã bỏ ra. Khi có số cổ phiếu và giá hiện tại, Lab sẽ tính giá trị và lãi/lỗ.</p>
+${rows.map(holding).join('')}
+<details><summary>Giả định thanh khoản chung</summary><label for="percent">Tỷ lệ khối lượng có thể giao dịch (%)</label><input id="percent" name="percent" inputmode="decimal" value="${html(fields.percent)}"></details>
+<div class="buttons"><button name="action" value="add" formnovalidate>+ Thêm khoản mua</button><button name="action" value="preview">Xem kết quả theo dõi</button><button name="action" value="save">Lưu danh mục</button></div></form></main></html>`;
 }
 
 export async function portfolioPage(request, env, headers) {
@@ -130,7 +205,7 @@ export async function portfolioPage(request, env, headers) {
     const stored = await env.PORTFOLIO.get(key);
     if (stored?.size > maxBytes) throw new Error('Oversized saved portfolio');
     const current = stored ? await stored.json() : empty;
-    return respond(render(fieldsFrom(current, stored?.httpEtag ?? ''), current, url.searchParams.has('saved') ? 'Đã lưu danh mục vào Lab.' : ''));
+    return respond(render(fieldsFrom(current, stored?.httpEtag ?? ''), current, url.searchParams.has('saved') ? 'Đã lưu danh mục.' : ''));
   }
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
   if (request.headers.get('Origin') !== url.origin || request.headers.get('Content-Type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
@@ -139,17 +214,28 @@ export async function portfolioPage(request, env, headers) {
   let fields = fieldsFrom(empty, '');
   try {
     const params = await boundedForm(request);
-    fields = { cash: params.get('cash') ?? '', percent: params.get('percent') ?? '', rows: params.get('rows') ?? '', etag: params.get('etag') ?? '' };
-    const action = params.get('action');
+    fields = readFields(params);
+    const action = params.get('action') ?? '';
     if (fields.etag && !/^"[^"\s]{1,128}"$/.test(fields.etag)) throw new InputError('Phiên bản danh mục không hợp lệ. Hãy tải lại trang.');
+    if (action === 'add') {
+      if (fields.rows.length >= maxRows) throw new InputError(`Nhập tối đa ${maxRows} khoản.`);
+      fields.rows.push(blank);
+      return respond(render(fields, null, 'Đã thêm một khoản trống vào biểu mẫu.'));
+    }
+    if (/^remove:\d+$/.test(action)) {
+      const row = Number(action.slice(7));
+      if (row >= fields.rows.length) throw new InputError('Không tìm thấy khoản trong biểu mẫu.');
+      fields.rows.splice(row, 1);
+      return respond(render(fields, null, 'Đã bỏ khoản khỏi biểu mẫu. Lưu danh mục để áp dụng.'));
+    }
     const portfolio = parsePortfolio(fields);
-    if (action === 'preview') return respond(render(fields, portfolio, 'Kết quả tính thử. Thay đổi chưa được lưu.'));
+    if (action === 'preview') return respond(render(fields, portfolio, 'Đây là kết quả tính thử. Thay đổi chưa được lưu.'));
     if (action !== 'save') throw new InputError('Thao tác không hợp lệ.');
     const body = JSON.stringify(portfolio);
     if (new TextEncoder().encode(body).byteLength > maxBytes) throw new InputError('Danh mục quá lớn.');
     const onlyIf = new Headers(fields.etag ? { 'If-Match': fields.etag } : { 'If-None-Match': '*' });
     if (!(await env.PORTFOLIO.put(key, body, { onlyIf, httpMetadata: { contentType: 'application/json' } }))) {
-      return respond(render(fields, portfolio, '', 'Danh mục đã thay đổi ở phiên khác. Hãy sao chép phần nhập, tải lại trang rồi nhập lại các thay đổi cần thiết.'), 409);
+      return respond(render(fields, portfolio, '', 'Danh mục đã thay đổi ở phiên khác. Hãy ghi lại phần vừa sửa và tải lại trang.'), 409);
     }
     return new Response(null, { status: 303, headers: { ...headers, Location: '/portfolio?saved=1' } });
   } catch (error) {
