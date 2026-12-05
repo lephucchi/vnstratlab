@@ -1,0 +1,59 @@
+name: Private Lab pilot
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/private-lab.yml"
+      - "hosted-lab/**"
+      - "tools/build_private_lab.py"
+  workflow_dispatch:
+  schedule:
+    - cron: "0 16 * * *"
+      timezone: Asia/Ho_Chi_Minh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-lab-pilot
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test hosted-lab/worker.test.mjs
+      - run: python -m pip install .
+      - run: python tools/build_private_lab.py --through 2025-01-10 --output "$RUNNER_TEMP/lab.json"
+
+  snapshot:
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && vars.LAB_PILOT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: private-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: python tools/build_private_lab.py --output "$RUNNER_TEMP/lab.json"
+      - name: Publish to the private R2 bucket
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          : "${R2_ENDPOINT:?Set the R2 account endpoint on the private-lab environment}"
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp "$RUNNER_TEMP/lab.json" \
+            s3://vnstratlab/private-lab/latest.json --content-type application/json --only-show-errors
